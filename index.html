@@ -305,6 +305,15 @@
     .perf-title { font-size:clamp(26px,5vw,60px);font-weight:800;color:#fff;line-height:1.1;letter-spacing:-1px;margin-bottom:4px; }
     .perf-artist { font-size:clamp(13px,2vw,22px);color:#9ca3af;font-weight:400;margin-bottom:12px; }
     .perf-pills { display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px; }
+    @media (orientation: landscape) and (max-height: 900px) {
+      .perf-main { padding-top: 0 !important; }
+      .perf-title  { font-size: clamp(22px, 3.2vw, 38px) !important; margin-bottom: 0 !important; display:inline-block; }
+      .perf-artist { font-size: clamp(12px, 1.4vw, 16px) !important; margin: 0 0 6px !important; display:inline-block; margin-left: 12px !important; }
+      .perf-pills  { margin-bottom: 6px !important; }
+      .perf-pills > * { font-size: 12px !important; padding: 4px 10px !important; }
+      .perf-ablauf { margin-bottom: 6px !important; gap: 4px !important; }
+      .perf-notation-lbl { margin-bottom: 0 !important; }
+    }
     .perf-pill { background:#1f2937;color:#d1d5db;border-radius:20px;padding:5px 12px;font-size:13px;font-weight:600; }
     .perf-pill.accent { background:#1e3a5f;color:#93c5fd; }
     .perf-sections { display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px; }
@@ -315,7 +324,19 @@
     .perf-notation { margin:8px 0 4px; }
     .perf-notation-sec { margin-bottom:10px; }
     .perf-notation-lbl { font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:#4b5563;margin-bottom:3px; }
-    .perf-notation-wrap { overflow:hidden;border-radius:4px; }
+    .perf-notation-wrap { overflow:hidden;border-radius:4px; width:100%; }
+    .perf-notation-inner { width:max-content; }
+    /* Akkordzeile im dunklen Live-Modus */
+    .perf-notation .ch-cell { color:#f3f4f6; border-left-color:#e5e7eb; }
+    .perf-notation .ch-cell.sec-end { box-shadow: inset -2px 0 0 #0d1117, inset -4px 0 0 #e5e7eb; }
+    .perf-notation .ch-cell.rs { border-left-color:#e5e7eb; }
+    .perf-notation .ch-cell.re { border-right-color:#e5e7eb; }
+    .perf-notation .ch-rs, .perf-notation .ch-re { border-color:#e5e7eb;
+      background: radial-gradient(circle, #e5e7eb 2px, transparent 2.4px) 0 13px / 6px 6px no-repeat,
+                  radial-gradient(circle, #e5e7eb 2px, transparent 2.4px) 0 23px / 6px 6px no-repeat; }
+    .perf-notation .ch-volta { border-color:#e5e7eb; color:#e5e7eb; }
+    .perf-notation .ch-pct { color:#f3f4f6; }
+    .perf-notation .ch-badge { background:#0d1117; color:#f3f4f6; border-color:#f3f4f6; }
     /* BPM Row */
     .perf-bpm-row { display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 16px;flex-shrink:0;flex-wrap:wrap;border-top:1px solid #1f2937; }
     .perf-bpm-adj { background:#1f2937;border:none;color:#9ca3af;border-radius:8px;font:700 13px 'DM Mono',monospace;cursor:pointer;padding:0 10px;touch-action:manipulation;transition:background .1s;min-width:36px;height:36px;display:flex;align-items:center;justify-content:center; }
@@ -826,7 +847,7 @@
     .section-top {
       display: flex; align-items: center; justify-content: space-between;
       margin-bottom: 14px;
-      gap: 12px;
+      gap: 12px; flex-wrap: wrap;
     }
 
     .section-top-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -1824,6 +1845,38 @@
 
 
 
+    /* ── MOBILE-GRUNDREGELN: nichts darf breiter als der Bildschirm werden ── */
+    .panel, .field-group, .form-grid > * { min-width:0; max-width:100%; }
+    .form-grid input, .form-grid select, .form-grid textarea { min-width:0; max-width:100%; width:100%; box-sizing:border-box; }
+    #grooveLegend { min-width:0; max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+    /* Form Builder scrollt horizontal statt die Seite zu verbreitern */
+    #formBuilder { min-width:0 !important; width:100%; max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+    @media (max-width: 767px) {
+      .form-grid.cols-5, .form-grid.cols-4, .form-grid.cols-3 { grid-template-columns: repeat(2, minmax(0,1fr)) !important; }
+      .form-grid.cols-2 { grid-template-columns: minmax(0,1fr) !important; }
+    }
+
+    /* ── iPHONE (bis 767 px): kompakte Kopfleiste, mehr Platz für die Notation ── */
+    @media (max-width: 767px) {
+      .hero { padding: 12px 14px !important; gap: 10px !important; border-radius: 18px !important; }
+      .hero h1 { font-size: 18px !important; }
+      .hero p { display: none !important; }
+      .hero-icon { width: 38px !important; height: 38px !important; font-size: 20px !important; }
+      .hero-actions { flex-wrap: nowrap !important; overflow-x: auto; -webkit-overflow-scrolling: touch;
+        width: 100%; gap: 6px !important; padding-bottom: 4px; scrollbar-width: none; }
+      .hero-actions::-webkit-scrollbar { display: none; }
+      .hero-actions > .btn, .hero-actions > .upload-label { flex: 0 0 auto !important; width: auto !important;
+        white-space: nowrap; font-size: 13px !important; padding: 9px 12px !important; min-height: 40px; }
+      #songsBtn, #perfFromEditorBtn { display: none !important; }   /* stehen in der unteren Leiste */
+      .statusbar { gap: 6px !important; padding: 10px 12px !important; }
+      .statusbar .pill { font-size: 11px !important; padding: 6px 10px !important; }
+      .statusbar > span.pill { display: none !important; }          /* «Standalone» */
+      #statusText { flex-basis: 100%; font-size: 12px; }
+      .panel { padding: 16px 12px !important; }
+      .section-card { padding: 12px 10px !important; }
+      .rm-row .rm-note-in { flex-basis: 100%; }
+    }
+
     /* ── ABLAUF (ROADMAP) ───────────────────────────────── */
     .rm-empty { font-size:12px; color:var(--ink3); padding:10px 12px; border:1.5px dashed var(--line); border-radius:var(--r-md); }
     .rm-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:7px 8px; margin-bottom:5px;
@@ -2402,14 +2455,14 @@
 <body>
 <!-- iPad Startup Helper — only shows if needed -->
 <div id="iosHelper" style="display:none;position:fixed;inset:0;background:rgba(15,17,23,.85);z-index:9999;align-items:center;justify-content:center;padding:20px;">
-  <div style="background:#fff;border-radius:24px;padding:28px;max-width:400px;width:100%;text-align:center;font-family:'DM Sans',sans-serif;">
+  <div style="background:#fff;border-radius:24px;padding:24px;max-width:400px;width:100%;box-sizing:border-box;text-align:center;font-family:'DM Sans',sans-serif;">
     <div style="font-size:48px;margin-bottom:12px;">🥁</div>
     <div style="font-family:'Syne',sans-serif;font-size:1.3rem;font-weight:800;margin-bottom:8px;">Drummer Chart Builder</div>
     <div style="font-size:13px;color:#6b7280;margin-bottom:20px;">Du siehst diese App zum ersten Mal auf diesem Gerät.</div>
     <div style="background:#f0f9ff;border-radius:12px;padding:14px;text-align:left;font-size:13px;color:#0369a1;margin-bottom:20px;">
-      <strong>💡 Tipp für iPad:</strong><br>
+      <strong>💡 Tipp für <span class="dcb-device">iPad</span>:</strong><br>
       Tippe in Safari auf <strong>Teilen ↑</strong> → <strong>„Zum Home-Bildschirm"</strong><br>
-      → Die App erscheint als Icon auf deinem iPad!
+      → Die App erscheint als Icon auf deinem <span class="dcb-device">iPad</span>!
     </div>
     <button onclick="document.getElementById('iosHelper').style.display='none';localStorage.setItem('dcb_welcomed','1');"
       style="background:#0f1117;color:#fff;border:none;border-radius:12px;padding:12px 28px;font-size:15px;font-weight:700;cursor:pointer;width:100%;">
@@ -4250,11 +4303,59 @@ function openChordEditor(cell) {
   input.addEventListener("click", e => e.stopPropagation());
 }
 
+// ── Takte pro Zeile im Designer je nach Breite (iPhone hoch: 1, sonst 4) ──
+// Ziel: Zellen mindestens ~20 px breit, damit sie mit dem Finger treffbar sind.
+const NOTE_LPAD = 58, NOTE_GAP = 10, NOTE_STEP = 22, MIN_TOUCH_CELL = 20;
+function designerAvailWidth() {
+  const w = document.querySelector("#sectionsContainer .notation-wrap, .section-card .notation-wrap");
+  if (w && w.clientWidth) return w.clientWidth;
+  return Math.max(280, Math.min(window.innerWidth, 1400) - 70);
+}
+function designerBarsPerRow(stepsPer) {
+  const avail = designerAvailWidth();
+  for (const b of [4, 2, 1]) {
+    const cell = (avail - NOTE_LPAD - (b - 1) * NOTE_GAP) / (b * stepsPer);
+    if (cell >= MIN_TOUCH_CELL) return b;
+  }
+  return 1;
+}
+// Natürliche Breite der Notation: breiteste SVG bzw. Summe der festen Spalten einer Zeile
+function naturalNotationWidth(inner) {
+  let need = 0;
+  [...inner.children].forEach(x => {
+    if (x.tagName.toLowerCase() === "svg") {
+      need = Math.max(need, Number(x.getAttribute("width")) || x.getBoundingClientRect().width);
+    } else if (x.children.length) {
+      // Zeile aus festen Spalten (Akkordzeile, Break-Zone, Notizen): Summe der Kinderbreiten
+      const sum = [...x.children].reduce((n, c) => n + c.getBoundingClientRect().width, 0);
+      const svg = x.querySelector(":scope > svg");
+      need = Math.max(need, svg ? (Number(svg.getAttribute("width")) || svg.getBoundingClientRect().width) : sum);
+    }
+  });
+  return Math.round(need);
+}
+
+// Notation (Akkordzeile + Drum Line gemeinsam) auf die verfügbare Breite skalieren
+function fitDesignerNotation(wrap) {
+  const inner = wrap && wrap.firstElementChild;
+  if (!inner) return;
+  inner.style.zoom = "";
+  const avail = wrap.clientWidth;
+  if (!avail) return;
+  const need = naturalNotationWidth(inner);
+  if (!need) return;
+  let z = avail / need;
+  const touch = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 820;
+  if (!touch) z = Math.min(z, 1);          // am Desktop nur verkleinern
+  z = Math.max(0.6, Math.min(z, 1.6));
+  if (Math.abs(z - 1) > 0.02) inner.style.zoom = z.toFixed(3);
+}
+
 function renderMiniNotation(section, barsPerRow, interactive) {
   const ts       = section.timeSignature || "4/4";
   const bars     = parseBars(section.bars || "1");
   const stepsPer = getStepsPerBar(ts);
-  const BPR      = barsPerRow || 4;
+  const BPR      = interactive ? designerBarsPerRow(stepsPer) : (barsPerRow || 4);
   let pat = section.pattern;
   if (section.grooveRef) {
     const ref = song.sections.find(s => s.name === section.grooveRef && s.id !== section.id);
@@ -4503,6 +4604,7 @@ function renderMiniNotation(section, barsPerRow, interactive) {
 // ── SECTION NOTATION CELL BINDING ─────────────────────────────────
 function bindSectionNotationCells(container, section) {
   bindChordCells(container);
+  fitDesignerNotation(container);
   container.querySelectorAll('.sec-note-cell').forEach(rect => {
     rect.addEventListener('click', e => {
       e.stopPropagation();
@@ -6205,6 +6307,28 @@ function _switchPrevTab(tab) {
   fitSheetNotation();
 }
 
+// Live-Modus: Notation auf Bildschirmbreite skalieren (auch vergrössern, z.B. iPad quer)
+function fitPerfNotation() {
+  requestAnimationFrame(() => {
+    document.querySelectorAll("#perfNotation .perf-notation-wrap").forEach(wrap => {
+      const inner = wrap.firstElementChild;
+      if (!inner) return;
+      inner.style.zoom = "";
+      const avail = wrap.clientWidth;
+      if (!avail) return;
+      let need = 0;
+      inner.querySelectorAll(":scope > svg, :scope > .ch-row").forEach(x => {
+        need = Math.max(need, x.tagName.toLowerCase() === "svg" ? Number(x.getAttribute("width")) || 0 : x.scrollWidth);
+      });
+      if (!need) return;
+      const z = Math.max(0.5, Math.min(avail / need, 1.8));
+      if (Math.abs(z - 1) > 0.02) inner.style.zoom = z.toFixed(3);
+    });
+  });
+}
+window.addEventListener("resize", () => { clearTimeout(window._perfFitT); window._perfFitT = setTimeout(fitPerfNotation, 150); });
+window.addEventListener("orientationchange", () => setTimeout(fitPerfNotation, 300));
+
 // Notation auf Seitenbreite skalieren (Akkordzeile + Drum Line zusammen, damit sie fluchten)
 function fitSheetNotation() {
   requestAnimationFrame(() => {
@@ -6226,6 +6350,23 @@ function fitSheetNotation() {
 }
 window.addEventListener("resize", () => { clearTimeout(window._fitT); window._fitT = setTimeout(fitSheetNotation, 150); });
 window.addEventListener("beforeprint", fitSheetNotation);
+// Gerätename im Willkommensdialog (iPhone / iPad / Gerät)
+(() => {
+  const ua = navigator.userAgent;
+  const isIPad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const name = /iPhone/.test(ua) ? "iPhone" : isIPad ? "iPad" : (navigator.maxTouchPoints > 1 ? "Gerät" : "Gerät");
+  document.querySelectorAll(".dcb-device").forEach(el => { el.textContent = name; });
+})();
+let _lastDesignerBPR = null;
+window.addEventListener("resize", () => {
+  clearTimeout(window._dsgT);
+  window._dsgT = setTimeout(() => {
+    const bpr = designerBarsPerRow(8);
+    if (_lastDesignerBPR !== null && bpr !== _lastDesignerBPR) renderSections();
+    else document.querySelectorAll(".section-card .notation-wrap").forEach(fitDesignerNotation);
+    _lastDesignerBPR = bpr;
+  }, 200);
+});
 // Neu skalieren, sobald die Vorschau sichtbar wird oder ihre Breite ändert
 if (window.ResizeObserver) {
   let _lastW = 0;
@@ -8181,17 +8322,21 @@ function perfShow() {
   // ── Notation (dark theme) ────────────────────────────────────────
   const notationEl = document.getElementById("perfNotation");
   if (notationEl) {
-    const notSections = (data.sections || []).filter((s, i) => i === 0 || s.name !== data.sections[i-1]?.name);
+    // Alle Teile zeigen (auch A A nacheinander), mit Akkordzeile über der Drum Line
+    const notSections = data.sections || [];
+    const narrow = (notationEl.clientWidth || window.innerWidth) < 560;
     notationEl.innerHTML = notSections.map(s => {
       ensurePatternLength(s, true);
       const bars     = parseBars(s.bars || "1");
       const ts       = s.timeSignature || data.timeSignature || "4/4";
       const stepsPer = getStepsPerBar(ts);
-      const BPR      = 4;
+      const BPR      = narrow ? 2 : 4;          // iPhone hoch: 2 Takte pro Zeile
+      const hasChords = sectionHasChords(s);
       let svg = "";
       for (let rowStart = 0; rowStart < bars; rowStart += BPR) {
         const rowBars = Math.min(BPR, bars - rowStart);
         const barReps = (s.barRepeats || []).slice(rowStart, rowStart + rowBars);
+        if (hasChords) svg += renderChordRow(s, rowStart, rowBars, stepsPer * 22, 10, 58, false);
         svg += renderDrumNotationSVG({
           ts, bars: rowBars, spb: stepsPer, dark: true,
           barRepeats: barReps,
@@ -8205,9 +8350,10 @@ function perfShow() {
           <span class="form-badge ${badgeClass}" style="font-size:8px;padding:2px 8px;">${escapeHtml(badge)}</span>
           <span style="margin-left:6px;">${escapeHtml(s.name || "Part")} · ${bars} Takt${bars!==1?"e":""} · ${ts}</span>
         </div>
-        <div class="perf-notation-wrap">${svg}</div>
+        <div class="perf-notation-wrap"><div class="perf-notation-inner">${svg}</div></div>
       </div>`;
     }).join("");
+    fitPerfNotation();
   }
 
   const sections = (data.sections || []).map(s => {
