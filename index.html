@@ -1819,6 +1819,48 @@
       [style*="background:#111"]    { background: #000 !important; }
     }
 
+
+    /* ── AKKORDZEILE (iReal-Stil) ───────────────────────── */
+    .ch-row { display:flex; align-items:stretch; margin:6px 0 2px; }
+    .ch-lead { flex-shrink:0; display:flex; align-items:flex-start; justify-content:flex-start; padding-left:4px; }
+    .ch-badge { display:inline-block; min-width:20px; padding:1px 4px; border:2px solid #111827; border-radius:2px;
+      font:800 13px/1.15 'Syne',sans-serif; color:#111827; background:#fff; text-align:center; margin-top:2px; }
+    .ch-cell { position:relative; flex-shrink:0; height:40px; border-left:2px solid #111827; box-sizing:border-box;
+      padding:10px 4px 0 7px; color:#111827; }
+    .ch-cell.sec-end { box-shadow: inset -2px 0 0 #fff, inset -4px 0 0 #111827; }
+    .ch-cell.editable { cursor:text; border-radius:0; }
+    .ch-cell.editable:hover { background:rgba(99,102,241,.07); }
+    .ch-inner { display:flex; align-items:baseline; gap:6px; height:100%; white-space:nowrap; overflow:hidden; }
+    .ch-one { flex:1 1 0; min-width:0; display:inline-flex; align-items:baseline; }
+    .ch-center { justify-content:center; align-items:center; margin-top:-2px; }
+    .ch-root { font:700 22px/1 'DM Sans',system-ui,sans-serif; letter-spacing:-.5px; }
+    .ch-acc  { font:700 15px/1 'DM Sans',system-ui,sans-serif; position:relative; top:-8px; margin-left:1px; }
+    .ch-q    { font:600 13px/1 'DM Sans',system-ui,sans-serif; position:relative; top:-1px; margin-left:1px; letter-spacing:-.2px; }
+    .ch-bass { font:600 13px/1 'DM Sans',system-ui,sans-serif; margin-left:1px; }
+    .ch-pct  { color:#111827; }
+    .ch-empty { color:#c7cad1; font-size:16px; font-weight:600; opacity:0; transition:opacity .15s; }
+    .ch-cell.editable:hover .ch-empty { opacity:1; }
+    .ch-input { width:100%; font:600 15px 'DM Sans',system-ui,sans-serif; padding:3px 6px; margin-top:-4px;
+      border:1.5px solid var(--accent,#f97316); border-radius:5px; background:#fff; color:#111827; outline:none; }
+    /* Wiederholung Anfang ‖:  */
+    .ch-cell.rs { border-left:5px solid #111827; }
+    .ch-rs { position:absolute; left:2px; top:0; bottom:0; width:6px;
+      background: radial-gradient(circle, #111827 2px, transparent 2.4px) 0 13px / 6px 6px no-repeat,
+                  radial-gradient(circle, #111827 2px, transparent 2.4px) 0 23px / 6px 6px no-repeat;
+      border-left:1.5px solid #111827; margin-left:-1px; }
+    .ch-cell.rs { padding-left:14px; }
+    /* Wiederholung Ende :‖ */
+    .ch-cell.re { border-right:5px solid #111827; padding-right:12px; }
+    .ch-re { position:absolute; right:2px; top:0; bottom:0; width:6px;
+      background: radial-gradient(circle, #111827 2px, transparent 2.4px) 0 13px / 6px 6px no-repeat,
+                  radial-gradient(circle, #111827 2px, transparent 2.4px) 0 23px / 6px 6px no-repeat;
+      border-right:1.5px solid #111827; }
+    /* Volta-Klammer */
+    .ch-volta { position:absolute; left:-2px; right:-12px; top:-5px; height:10px; border-top:1.5px solid #111827;
+      font:700 10px/1 'DM Sans',sans-serif; padding:1px 0 0 4px; color:#111827; }
+    .ch-volta.start { border-left:1.5px solid #111827; }
+    .ch-volta.end { right:6px; }
+    @media print { .ch-empty { display:none; } .ch-cell.editable:hover { background:none; } }
     /* ── FORM BUILDER ───────────────────────────────── */
     #formBuilder { display:flex; gap:8px; min-width:max-content; padding:4px 2px 10px; align-items:flex-start; }
     .fb-card { display:flex; flex-direction:column; gap:4px; background:var(--white); border:2px solid var(--line); border-radius:var(--r-md); padding:10px 10px 8px; min-width:110px; max-width:140px; cursor:pointer; transition:border-color .15s,box-shadow .15s; position:relative; user-select:none; -webkit-user-select:none; }
@@ -3330,7 +3372,9 @@ function makeSection(name = "", timeSignature = "4/4", style = "Pop", bars = "2"
     dynamics: "", cue: "",
     timeSignature,
     flowLabelLeft: "", flowLabelRight: "",
-    chordBars: [],
+    chordBars: [],         // Takt-Notizen (frei)
+    chords: [],            // Akkorde pro Takt (aus iReal/MusicXML), "%" = wie vorher
+    barMarks: [],          // pro Takt: { rs, re, volta, voltaStart, voltaEnd } oder null
     repeat: 1,             // Wiederholungen
     grooveRef: "",         // Groove von anderer Section übernehmen
     tags: [],              // Tags z.B. ["Swing","Brushes"]
@@ -3965,6 +4009,137 @@ function _barPatFromTemplate(tpl, stepsPer) {
   return pat;
 }
 
+// ── AKKORDZEILE (iReal-Stil) über der Drum Line ─────────────────────
+// Akkord-Symbol hübsch setzen: Grundton gross, Rest klein und hochgestellt
+function chordSymbolHTML(ch) {
+  const m = String(ch).trim().match(/^([A-G])([#b♯♭]?)(.*?)(?:\/([A-G][#b♯♭]?))?$/);
+  if (!m) return `<span class="ch-q">${escapeHtml(ch)}</span>`;
+  const acc = s => s.replace(/b/g, "♭").replace(/#/g, "♯");
+  let q = m[3] || "";
+  q = q.replace(/^min(?![a-z])|^mi(?![a-z])/, "-")
+       .replace(/^m(?!a)/, "-")
+       .replace(/\^7|maj7|Maj7|M7|Δ7/g, "Δ7").replace(/\^(?!7)|Δ(?!7)/g, "Δ")
+       .replace(/^h7?|m7b5|-7b5/, "ø7")
+       .replace(/^o7|dim7/, "°7").replace(/^o$|^dim$/, "°")
+       .replace(/^-/, "–")
+       .replace(/b(?=\d)/g, "♭").replace(/#(?=\d)/g, "♯");
+  let html = `<span class="ch-root">${m[1]}</span>`;
+  if (m[2]) html += `<span class="ch-acc">${acc(m[2])}</span>`;
+  if (q)    html += `<span class="ch-q">${escapeHtml(q)}</span>`;
+  if (m[4]) html += `<span class="ch-bass">/${acc(m[4])}</span>`;
+  return html;
+}
+
+const BAR_REPEAT_SVG = `<svg class="ch-pct" width="26" height="22" viewBox="0 0 26 22"><line x1="5" y1="19" x2="21" y2="3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="7" cy="6" r="2.3" fill="currentColor"/><circle cx="19" cy="16" r="2.3" fill="currentColor"/></svg>`;
+
+function sectionHasChords(section) {
+  return (section.chords || []).some(c => c && String(c).trim());
+}
+
+// Effektiver Akkord eines Taktes ("%" → Akkord davor)
+function chordAt(section, bar) {
+  const ch = section.chords || [];
+  for (let i = bar; i >= 0; i--) {
+    const c = (ch[i] || "").trim();
+    if (c && c !== "%") return c;
+  }
+  return "";
+}
+
+function renderChordRow(section, rowStart, rowBars, barW, barGap, lPad, interactive) {
+  const bars   = parseBars(section.bars || "1");
+  const chords = section.chords || [];
+  const marks  = section.barMarks || [];
+  const isFirstRow = rowStart === 0;
+  const label  = String(section.name || "").trim();
+  const badge  = isFirstRow && label
+    ? `<span class="ch-badge" title="${escapeHtml(label)}">${escapeHtml(label.length > 3 ? label.slice(0, 3) : label)}</span>` : "";
+
+  let html = `<div class="ch-row" style="padding-left:0;">`;
+  html += `<div class="ch-lead" style="width:${lPad}px;">${badge}</div>`;
+  for (let b = 0; b < rowBars; b++) {
+    const bar  = rowStart + b;
+    const raw  = (chords[bar] || "").trim();
+    const prev = bar > 0 ? chordAt(section, bar - 1) : "";
+    const mk   = marks[bar] || {};
+    const isLastOfSection = bar === bars - 1;
+    // Anzeige: "%" oder gleicher Akkord wie vorher → Wiederholungszeichen
+    const isRepeat = raw === "%" || (raw && prev && raw === prev && !raw.includes(" "));
+    let inner = "";
+    if (isRepeat) inner = `<span class="ch-one ch-center">${BAR_REPEAT_SVG}</span>`;
+    else if (raw) inner = raw.split(/\s+/).map(c => `<span class="ch-one">${chordSymbolHTML(c)}</span>`).join("");
+    else if (interactive) inner = `<span class="ch-empty">+</span>`;
+
+    const cls = ["ch-cell"];
+    if (mk.rs) cls.push("rs");
+    if (mk.re) cls.push("re");
+    else if (isLastOfSection) cls.push("sec-end");
+    if (interactive) cls.push("editable");
+
+    let volta = "";
+    if (mk.volta) {
+      volta = `<span class="ch-volta${mk.voltaStart ? " start" : ""}${mk.voltaEnd ? " end" : ""}">${mk.voltaStart ? escapeHtml(mk.volta) + "." : ""}</span>`;
+    }
+    html += `<div class="${cls.join(" ")}" data-section-id="${section.id}" data-bar="${bar}" style="width:${barW}px;"
+      ${interactive ? `title="Takt ${bar + 1}: klicken zum Bearbeiten (% = Wiederholung)"` : ""}>
+      ${volta}${mk.rs ? '<span class="ch-rs"></span>' : ""}${mk.re ? '<span class="ch-re"></span>' : ""}
+      <div class="ch-inner">${inner}</div></div>`;
+    if (b < rowBars - 1) html += `<div class="ch-gap" style="min-width:${barGap}px;"></div>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+// Klick auf einen Takt → Akkord bearbeiten (Enter/Tab = speichern, Esc = abbrechen)
+function bindChordCells(container) {
+  container.querySelectorAll(".ch-cell.editable").forEach(cell => {
+    cell.addEventListener("click", e => {
+      e.stopPropagation();
+      if (cell.querySelector("input")) return;
+      openChordEditor(cell);
+    });
+  });
+}
+
+function openChordEditor(cell) {
+  const sid = cell.dataset.sectionId;
+  const bar = Number(cell.dataset.bar);
+  const s   = song.sections.find(x => x.id === sid);
+  if (!s) return;
+  const inner = cell.querySelector(".ch-inner");
+  const input = document.createElement("input");
+  input.className = "ch-input";
+  input.value = (s.chords || [])[bar] || "";
+  input.placeholder = "z.B. G-6  oder  %";
+  inner.innerHTML = "";
+  inner.appendChild(input);
+  input.focus(); input.select();
+
+  let done = false;
+  const finish = (save, moveBy) => {
+    if (done) return; done = true;
+    if (save) {
+      if (!s.chords) s.chords = [];
+      while (s.chords.length < bar) s.chords.push("");
+      s.chords[bar] = input.value.trim().replace(/\s+/g, " ");
+      saveLocal(); renderPreview();
+    }
+    const wrap = cell.closest(".notation-wrap");
+    if (wrap) { wrap.innerHTML = renderMiniNotation(s, 4, true); bindSectionNotationCells(wrap, s); }
+    if (moveBy && wrap) {
+      const next = wrap.querySelector(`.ch-cell[data-bar="${bar + moveBy}"]`);
+      if (next) openChordEditor(next);
+    }
+  };
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter")  { e.preventDefault(); finish(true, 0); }
+    if (e.key === "Escape") { e.preventDefault(); finish(false, 0); }
+    if (e.key === "Tab")    { e.preventDefault(); finish(true, e.shiftKey ? -1 : 1); }
+  });
+  input.addEventListener("blur", () => finish(true, 0));
+  input.addEventListener("click", e => e.stopPropagation());
+}
+
 function renderMiniNotation(section, barsPerRow, interactive) {
   const ts       = section.timeSignature || "4/4";
   const bars     = parseBars(section.bars || "1");
@@ -3989,6 +4164,11 @@ function renderMiniNotation(section, barsPerRow, interactive) {
   for (let rowStart = 0; rowStart < bars; rowStart += BPR) {
     const rowBars  = Math.min(BPR, bars - rowStart);
     const stepOff  = rowStart * stepsPer;
+
+    // Akkordzeile (oben) — im Designer immer, in der Vorschau nur wenn Akkorde vorhanden
+    if (interactive || sectionHasChords(section)) {
+      html += renderChordRow(section, rowStart, rowBars, barW, barGap, lPad, !!interactive);
+    }
 
     // Annotation row above SVG: Auftakt + Break only — only in interactive mode
     if (interactive) {
@@ -4044,7 +4224,7 @@ function renderMiniNotation(section, barsPerRow, interactive) {
         const barIdx = rowStart + b;
         const val = (section.chordBars && section.chordBars[barIdx]) || '';
         inpRow += `<input class="bar-note-input" data-section-id="${section.id}" data-bar="${barIdx}"
-          value="${val.replace(/"/g,'&quot;')}" placeholder="T.${barIdx+1}…"
+          value="${val.replace(/"/g,'&quot;')}" placeholder="Notiz T.${barIdx+1}…"
           style="width:${barW}px;min-width:0;font-size:9px;padding:2px 5px;border-radius:4px;border:1px solid var(--line);background:var(--soft);box-sizing:border-box;color:var(--ink);font-family:inherit;"/>`;
         if (b < rowBars - 1) inpRow += `<div style="min-width:${barGap}px;"></div>`;
       }
@@ -4212,6 +4392,7 @@ function renderMiniNotation(section, barsPerRow, interactive) {
 
 // ── SECTION NOTATION CELL BINDING ─────────────────────────────────
 function bindSectionNotationCells(container, section) {
+  bindChordCells(container);
   container.querySelectorAll('.sec-note-cell').forEach(rect => {
     rect.addEventListener('click', e => {
       e.stopPropagation();
@@ -5852,13 +6033,14 @@ function mergeConsecutiveSame(sections, makeNamed) {
   for (const sec of sections) {
     if (cur && cur.name===sec.name && cur.timeSignature===sec.timeSignature) {
       cur.chordBars = [];
+      cur.chords    = [...(cur.chords||[]), ...(sec.chords||[])];
       cur.bars      = String((Number(cur.bars)||0)+(Number(sec.bars)||0));
       const half    = Math.ceil(cur.chordBars.length/2);
       cur.flowLabelLeft  = "";
       cur.flowLabelRight = "";
       cur.pattern = createPatternForSection(cur.timeSignature, cur.bars, cur.groove);
     } else {
-      cur = makeNamed(sec.name, sec.chordBars||[]);
+      cur = makeNamed(sec.name, sec.chords||[]);
       cur.groove=sec.groove; cur.timeSignature=sec.timeSignature; cur.bars=sec.bars;
       cur.flowLabelLeft=sec.flowLabelLeft; cur.flowLabelRight=sec.flowLabelRight;
       cur.chordBars=[...(sec.chordBars||[])];
@@ -5918,6 +6100,7 @@ function parseIRealLikeText(text) {
   function makeNamed(name, chords) {
     const sec = makeSection(name||"Chorus", ts, style, String(chords.length||1));
     sec.bars = String(chords.length||1); sec.timeSignature=ts; sec.chordBars=[];
+    sec.chords = chords.slice(); sec.barMarks = [];
     const [left,right]=splitArrayInHalf(chords);
     sec.flowLabelLeft=""; sec.flowLabelRight="";
     sec.groovePattern = style==="Waltz"?"Jazz Waltz":style==="Bossa"?"Bossa":style==="Jazz"?"Swing Ride":"HH auf 2 und 4";
@@ -5969,6 +6152,43 @@ async function extractPdfText(file) {
   return pages.join("\n");
 }
 
+// Ist derselbe Song schon geladen? Dann nur Akkorde übernehmen (Drum Line bleibt).
+// Rückgabe: true = erledigt (übernommen oder abgebrochen), false = normal importieren
+function maybeMergeChordsOnly(imported) {
+  const norm = t => String(t || "").trim().toLowerCase();
+  if (!imported.title || !song.sections?.length || norm(song.title) !== norm(imported.title)) return false;
+  const ok = confirm(`«${song.title}» ist bereits geladen.\n\n` +
+    `OK = Nur Akkorde, Wiederholungen und Volten übernehmen – deine Drum Line bleibt unverändert.\n` +
+    `Abbrechen = nichts ändern (für einen kompletten Neu-Import zuerst «Neu» wählen).`);
+  if (!ok) { status("Import abgebrochen."); return true; }
+
+  const flatChords = [], flatMarks = [];
+  (imported.sections || []).forEach(sec => {
+    const n = parseBars(sec.bars || "1");
+    for (let i = 0; i < n; i++) {
+      flatChords.push((sec.chords || [])[i] || "");
+      flatMarks.push((sec.barMarks || [])[i] || null);
+    }
+  });
+  let pos = 0;
+  song.sections.forEach(sec => {
+    const n = parseBars(sec.bars || "1");
+    sec.chords   = flatChords.slice(pos, pos + n);
+    sec.barMarks = flatMarks.slice(pos, pos + n);
+    // "%" am Anfang einer Section durch den tatsächlichen Akkord ersetzen
+    if (sec.chords[0] === "%") {
+      for (let j = pos - 1; j >= 0; j--) if (flatChords[j] && flatChords[j] !== "%") { sec.chords[0] = flatChords[j]; break; }
+    }
+    pos += n;
+  });
+  renderSections(); renderPreview(); saveLocal();
+  const total = flatChords.length;
+  status(total === pos
+    ? `✓ Akkorde übernommen (${total} Takte)`
+    : `Akkorde übernommen – Achtung: Import hat ${total} Takte, dein Song ${pos}. Bitte prüfen.`);
+  return true;
+}
+
 async function importIRealFile(e) {
   const file = e.target.files?.[0]; if (!file) return;
   try {
@@ -5976,12 +6196,13 @@ async function importIRealFile(e) {
     if (file.name.toLowerCase().endsWith(".pdf")) text=await extractPdfText(file);
     else text=await file.text();
     const imported=parseIRealLikeText(text);
+    if (maybeMergeChordsOnly(imported)) return;
     song={...song,...imported,
       sections:(imported.sections||[]).map(s=>{
         const sec={...s,id:s.id||uid(),bars:String(parseBars(s.bars||"1")),
           timeSignature:s.timeSignature||imported.timeSignature||"4/4",
           flowLabelLeft:s.flowLabelLeft||"", flowLabelRight:s.flowLabelRight||"",
-          chordBars:s.chordBars||[]};
+          chordBars:s.chordBars||[], chords:s.chords||[], barMarks:s.barMarks||[]};
         ensurePatternLength(sec,false); return sec;
       })
     };
@@ -6006,6 +6227,23 @@ function parseKindToSymbol(kind, text) {
     "power":"5"
   };
   return map[kind] || kind || "";
+}
+
+// Akkorde pro Takt: leerer Takt oder Takt-Wiederholung → "%"
+function measuresToChords(measures) {
+  return measures.map((m, i) => {
+    if (m.chords.length && !m.measureRepeat) return m.chords.join(" ");
+    return i > 0 || m.measureRepeat ? "%" : "";
+  });
+}
+function measuresToBarMarks(measures) {
+  return measures.map(m => {
+    const mk = {};
+    if (m.repeatStart) mk.rs = true;
+    if (m.repeatEnd)   mk.re = true;
+    if (m.volta) { mk.volta = m.volta; if (m.voltaStart) mk.voltaStart = true; if (m.voltaEnd) mk.voltaEnd = true; }
+    return Object.keys(mk).length ? mk : null;
+  });
 }
 
 function parseMusicXML(xmlText) {
@@ -6060,15 +6298,26 @@ function parseMusicXML(xmlText) {
     const rehearsal = m.querySelector("rehearsal");
     if (rehearsal) currentSection = rehearsal.textContent.trim();
 
-    // Barlines
+    // Barlines, Wiederholungen, Volten
     const barlines = m.querySelectorAll("barline");
     let barlineLeft = "", barlineRight = "";
+    let repeatStart = false, repeatEnd = false, endingStart = "", endingStop = false;
     barlines.forEach(bl => {
-      const loc   = bl.getAttribute("location");
+      const loc   = bl.getAttribute("location") || "right";
       const style = bl.querySelector("bar-style")?.textContent?.trim() || "";
       if (loc === "left")  barlineLeft  = style;
       if (loc === "right") barlineRight = style;
+      const rep = bl.querySelector("repeat");
+      if (rep && rep.getAttribute("direction") === "forward")  repeatStart = true;
+      if (rep && rep.getAttribute("direction") === "backward") repeatEnd   = true;
+      const end = bl.querySelector("ending");
+      if (end) {
+        const type = end.getAttribute("type");
+        if (type === "start") endingStart = (end.getAttribute("number") || "1").split(",")[0].trim();
+        if (type === "stop" || type === "discontinue") endingStop = true;
+      }
     });
+    const measureRepeat = !!m.querySelector("measure-style > measure-repeat[type='start'], measure-repeat[type='start']");
 
     // Harmonies (chords) in this measure
     const harmonies = m.querySelectorAll("harmony");
@@ -6080,11 +6329,12 @@ function parseMusicXML(xmlText) {
       const kindTxt = h.querySelector("kind")?.getAttribute("text") || "";
       // Bass note
       const bassStep = h.querySelector("bass-step")?.textContent?.trim() || "";
+      const bassAlt  = Number(h.querySelector("bass-alter")?.textContent || 0);
 
       const accidental = alter === 1 ? "#" : alter === -1 ? "b" : "";
       const symbol     = parseKindToSymbol(kind, kindTxt);
       let chord        = root + accidental + symbol;
-      if (bassStep && bassStep !== root) chord += "/" + bassStep;
+      if (bassStep && bassStep !== root) chord += "/" + bassStep + (bassAlt === 1 ? "#" : bassAlt === -1 ? "b" : "");
       if (chord) chords.push(chord);
     });
 
@@ -6093,8 +6343,18 @@ function parseMusicXML(xmlText) {
       sectionName: currentSection,
       chords,
       barlineLeft,
-      barlineRight
+      barlineRight,
+      repeatStart, repeatEnd, endingStart, endingStop, measureRepeat
     });
+  });
+
+  // ── Volten: Nummer auf alle Takte der Klammer verteilen ──
+  let activeVolta = "";
+  allMeasures.forEach(m => {
+    m.voltaStart = false; m.voltaEnd = false; m.volta = "";
+    if (m.endingStart) { activeVolta = m.endingStart; m.voltaStart = true; }
+    if (activeVolta) m.volta = activeVolta;
+    if (activeVolta && m.endingStop) { m.voltaEnd = true; activeVolta = ""; }
   });
 
   // ── Group measures into sections ──
@@ -6134,6 +6394,8 @@ function parseMusicXML(xmlText) {
     s.groove         = "";
     s.groovePattern  = groove;
     s.chordBars      = []; // Takt-Notizen leer lassen
+    s.chords         = measuresToChords(sec.measures);
+    s.barMarks       = measuresToBarMarks(sec.measures);
     s.flowLabelLeft  = "";
     s.flowLabelRight = "";
     s.pattern        = createPatternForSection(timeSignature, bars, groove);
@@ -6167,6 +6429,7 @@ async function importMusicXMLFile(e) {
   try {
     const text     = await file.text();
     const imported = parseMusicXML(text);
+    if (maybeMergeChordsOnly(imported)) return;
     song = {
       ...song,
       ...imported,
@@ -6178,7 +6441,9 @@ async function importMusicXMLFile(e) {
           timeSignature:   s.timeSignature || imported.timeSignature || "4/4",
           flowLabelLeft:   s.flowLabelLeft  || "",
           flowLabelRight:  s.flowLabelRight || "",
-          chordBars:       s.chordBars || []
+          chordBars:       s.chordBars || [],
+          chords:          s.chords || [],
+          barMarks:        s.barMarks || []
         };
         ensurePatternLength(sec, false);
         return sec;
