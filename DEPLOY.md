@@ -7,7 +7,8 @@ Die App läuft als Node/Express-Server mit Postgres-Datenbank. Das Frontend ist 
 | Datei | Zweck |
 |---|---|
 | `server.js` | Backend: Login, API für Songs/Setlisten, liefert die App aus |
-| `public/login.html` | Login-Seite |
+| `public/login.html` | Login-Seite (Passkey oder Passwort) |
+| `public/passkeys.html` | Passkeys verwalten (`/passkeys`) |
 | `index.html` | App. Erkennt über `window.DCB_SERVER`, dass sie mit dem Server synct |
 | `sw.js` | Service Worker (API und Login werden nie gecacht) |
 | `railway.json` | Start-Befehl und Healthcheck für Railway |
@@ -15,6 +16,13 @@ Die App läuft als Node/Express-Server mit Postgres-Datenbank. Das Frontend ist 
 Beim ersten Start werden die Songs aus `songs/` und `setlists.json` einmalig in die Datenbank importiert.
 
 Die GitHub-Pages-Version funktioniert unverändert weiter.
+
+## Anmeldung
+
+- **Passkey** (Touch ID / Face ID): unter `/passkeys` einrichten, oder in der App unter Songs → Footer → «🔑 Passkeys». Synchronisiert über den iCloud-Schlüsselbund.
+- **Passwort** (`APP_PASSWORD`): für die erste Anmeldung und als Notzugang.
+
+Passkeys sind an die Domain gebunden. Wechselt die Railway-Domain (z.B. auf eine eigene Domain), muss der Passkey neu eingerichtet werden.
 
 ## Umgebungsvariablen
 

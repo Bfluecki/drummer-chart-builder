@@ -28,6 +28,8 @@
       font-size: 16px; font-weight: 700; padding: 12px; border: 0; border-radius: 10px;
       background: #f97316; color: #fff; cursor: pointer;
     }
+    .passkey { background: #f4f4f5; color: #0f1117; display: none; }
+    .divider { display: none; text-align: center; color: #71717a; font-size: 13px; }
     .error { color: #f87171; font-size: 14px; text-align: center; min-height: 1em; margin: 0; }
   </style>
 </head>
@@ -35,9 +37,39 @@
   <form method="post" action="/login">
     <div class="logo">🥁</div>
     <h1>Drum Chart Builder</h1>
-    <input type="password" name="password" placeholder="Passwort" autocomplete="current-password" autofocus required />
+    <button type="button" class="passkey" id="passkeyBtn">🔑 Mit Passkey anmelden</button>
+    <div class="divider" id="divider">oder mit Passwort</div>
+    <input type="password" name="password" placeholder="Passwort" autocomplete="current-password" required />
     <button type="submit">Anmelden</button>
     <p class="error">{{ERROR}}</p>
   </form>
+  <script src="/webauthn.js"></script>
+  <script>
+    const btn = document.getElementById("passkeyBtn");
+    const err = document.querySelector(".error");
+    async function passkeyLogin() {
+      err.textContent = "";
+      try {
+        const opts = await (await fetch("/webauthn/login/options", { method: "POST" })).json();
+        const resp = await SimpleWebAuthnBrowser.startAuthentication({ optionsJSON: opts });
+        const r = await fetch("/webauthn/login/verify", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(resp)
+        });
+        const data = await r.json();
+        if (data.ok) location.href = "/";
+        else err.textContent = data.error || "Anmeldung fehlgeschlagen.";
+      } catch (e) {
+        if (e.name !== "NotAllowedError") err.textContent = "Passkey-Anmeldung fehlgeschlagen.";
+      }
+    }
+    btn.addEventListener("click", passkeyLogin);
+    if (window.SimpleWebAuthnBrowser && SimpleWebAuthnBrowser.browserSupportsWebAuthn()) {
+      fetch("/webauthn/status").then(r => r.json()).then(s => {
+        if (!s.hasPasskey) return;
+        btn.style.display = "block";
+        document.getElementById("divider").style.display = "block";
+      }).catch(() => {});
+    }
+  </script>
 </body>
 </html>

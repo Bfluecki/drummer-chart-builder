@@ -7604,7 +7604,9 @@ function ghInitUI() {
     if (pull) pull.textContent = "⬇ Songs aus Cloud laden";
     if (push && push.previousElementSibling) push.previousElementSibling.textContent = "☁️";
     const footer = document.getElementById("storageFooter");
-    if (footer) footer.textContent = "Songs lokal + auf deinem Server (Railway) gespeichert";
+    if (footer) footer.innerHTML = 'Songs lokal + auf deinem Server (Railway) gespeichert · <a href="/passkeys" style="color:inherit;">🔑 Passkeys</a> · <a href="#" id="dcbLogout" style="color:inherit;">Abmelden</a>';
+    const lo = document.getElementById("dcbLogout");
+    if (lo) lo.onclick = e => { e.preventDefault(); fetch("/logout", { method: "POST" }).then(() => location.href = "/login"); };
     ghUpdateStatus("Verbunden mit Server", true);
     return;
   }

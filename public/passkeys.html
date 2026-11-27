@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f1117" />
+  <title>Drum Chart Builder · Passkeys</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; background: #0f1117; color: #f4f4f5;
+      font-family: -apple-system, BlinkMacSystemFont, "DM Sans", "Segoe UI", sans-serif;
+      display: flex; justify-content: center; padding: 48px 16px;
+    }
+    main { width: min(480px, 100%); display: flex; flex-direction: column; gap: 16px; }
+    h1 { margin: 0; font-size: 22px; }
+    p  { margin: 0; color: #a1a1aa; font-size: 14px; line-height: 1.5; }
+    .card { background: #1a1d27; border: 1px solid #2a2e3b; border-radius: 14px; padding: 18px; }
+    ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+    li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    li small { display: block; color: #71717a; font-size: 12px; margin-top: 2px; }
+    input {
+      font-size: 16px; padding: 11px 13px; border-radius: 10px; border: 1px solid #3a3f4f;
+      background: #0f1117; color: #f4f4f5; width: 100%;
+    }
+    button {
+      font-size: 15px; font-weight: 700; padding: 11px 14px; border: 0; border-radius: 10px;
+      background: #f97316; color: #fff; cursor: pointer;
+    }
+    button.ghost { background: transparent; color: #f87171; border: 1px solid #3a3f4f; font-weight: 500; padding: 6px 10px; font-size: 13px; }
+    .row { display: flex; gap: 8px; }
+    .msg { font-size: 14px; min-height: 1em; }
+    a { color: #a1a1aa; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="/">← Zurück zur App</a>
+    <h1>🔑 Passkeys</h1>
+    <p>Mit einem Passkey meldest du dich per Touch ID oder Face ID an. Über den iCloud-Schlüsselbund steht er auf all deinen Apple-Geräten zur Verfügung. Das Passwort bleibt als Notzugang bestehen.</p>
+
+    <div class="card">
+      <div class="row">
+        <input id="label" placeholder="Name, z.B. Bruno iCloud" />
+        <button id="addBtn">Hinzufügen</button>
+      </div>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <div class="card">
+      <ul id="list"><li><p>Lade…</p></li></ul>
+    </div>
+  </main>
+
+  <script src="/webauthn.js"></script>
+  <script>
+    const msg = document.getElementById("msg");
+    const fmt = d => d ? new Date(d).toLocaleString("de-CH", { dateStyle: "medium", timeStyle: "short" }) : "noch nie";
+
+    async function load() {
+      const list = document.getElementById("list");
+      const r = await fetch("/api/passkeys");
+      if (r.status === 401) { location.href = "/login"; return; }
+      const items = await r.json();
+      list.innerHTML = "";
+      if (!items.length) { list.innerHTML = "<li><p>Noch kein Passkey eingerichtet.</p></li>"; return; }
+      for (const pk of items) {
+        const li = document.createElement("li");
+        const info = document.createElement("div");
+        info.textContent = pk.label || "Passkey";
+        const small = document.createElement("small");
+        small.textContent = "Erstellt " + fmt(pk.created_at) + " · zuletzt benutzt " + fmt(pk.last_used);
+        info.appendChild(small);
+        const del = document.createElement("button");
+        del.className = "ghost"; del.textContent = "Entfernen";
+        del.onclick = async () => {
+          if (!confirm("Passkey «" + info.firstChild.textContent + "» entfernen?")) return;
+          await fetch("/api/passkeys/" + encodeURIComponent(pk.id), { method: "DELETE" });
+          load();
+        };
+        li.append(info, del);
+        list.appendChild(li);
+      }
+    }
+
+    document.getElementById("addBtn").addEventListener("click", async () => {
+      msg.style.color = "#a1a1aa"; msg.textContent = "Bitte am Gerät bestätigen…";
+      try {
+        const opts = await (await fetch("/webauthn/register/options", { method: "POST" })).json();
+        const response = await SimpleWebAuthnBrowser.startRegistration({ optionsJSON: opts });
+        const label = document.getElementById("label").value.trim() || "Passkey";
+        const r = await fetch("/webauthn/register/verify", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ response, label })
+        });
+        const data = await r.json();
+        if (!data.ok) throw new Error(data.error);
+        msg.style.color = "#4ade80"; msg.textContent = "✓ Passkey eingerichtet.";
+        document.getElementById("label").value = "";
+        load();
+      } catch (e) {
+        msg.style.color = "#f87171";
+        msg.textContent = e.name === "NotAllowedError" ? "Abgebrochen."
+          : e.name === "InvalidStateError" ? "Dieses Gerät hat bereits einen Passkey."
+          : (e.message || "Einrichtung fehlgeschlagen.");
+      }
+    });
+
+    if (!window.SimpleWebAuthnBrowser || !SimpleWebAuthnBrowser.browserSupportsWebAuthn()) {
+      msg.textContent = "Dieser Browser unterstützt keine Passkeys.";
+      document.getElementById("addBtn").disabled = true;
+    }
+    load();
+  </script>
+</body>
+</html>

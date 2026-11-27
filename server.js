@@ -14,6 +14,10 @@ const crypto  = require("crypto");
 const fs      = require("fs");
 const path    = require("path");
 const { Pool } = require("pg");
+const {
+  generateRegistrationOptions, verifyRegistrationResponse,
+  generateAuthenticationOptions, verifyAuthenticationResponse
+} = require("@simplewebauthn/server");
 
 const PORT           = process.env.PORT || 3000;
 const APP_PASSWORD   = process.env.APP_PASSWORD || "";
@@ -52,6 +56,15 @@ async function initDb() {
       key         TEXT PRIMARY KEY,
       value       JSONB NOT NULL,
       updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS passkeys (
+      id          TEXT PRIMARY KEY,
+      public_key  BYTEA NOT NULL,
+      counter     BIGINT NOT NULL DEFAULT 0,
+      transports  JSONB,
+      label       TEXT,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+      last_used   TIMESTAMPTZ
     );
   `);
 
@@ -117,6 +130,37 @@ function isAuthed(req) {
   return !APP_PASSWORD || validToken(readCookie(req, COOKIE_NAME));
 }
 
+function setSessionCookie(res, extra = []) {
+  res.setHeader("Set-Cookie", [
+    `${COOKIE_NAME}=${makeToken()}; Path=/; Max-Age=${COOKIE_MAX_AGE}; HttpOnly; SameSite=Lax${IS_PROD ? "; Secure" : ""}`,
+    ...extra
+  ]);
+}
+
+// ── Passkeys (WebAuthn) ────────────────────────────────────────────────
+// Challenges liegen kurz im Speicher, verknüpft über ein Cookie.
+const CHALLENGE_COOKIE = "dcb_wa";
+const challenges = new Map(); // id → { challenge, exp }
+
+function storeChallenge(res, challenge) {
+  const id = crypto.randomBytes(16).toString("hex");
+  challenges.set(id, { challenge, exp: Date.now() + 5 * 60 * 1000 });
+  for (const [k, v] of challenges) if (v.exp < Date.now()) challenges.delete(k);
+  res.setHeader("Set-Cookie",
+    `${CHALLENGE_COOKIE}=${id}; Path=/webauthn; Max-Age=300; HttpOnly; SameSite=Strict${IS_PROD ? "; Secure" : ""}`);
+}
+function takeChallenge(req) {
+  const id = readCookie(req, CHALLENGE_COOKIE);
+  const entry = id && challenges.get(id);
+  if (id) challenges.delete(id);
+  return entry && entry.exp > Date.now() ? entry.challenge : null;
+}
+const clearChallengeCookie = `${CHALLENGE_COOKIE}=; Path=/webauthn; Max-Age=0; HttpOnly; SameSite=Strict`;
+
+function rpFor(req) {
+  return { rpID: req.hostname, origin: `${req.protocol}://${req.get("host")}` };
+}
+
 // Einfache Bremse gegen Passwort-Raten
 const loginAttempts = new Map();
 function tooManyAttempts(ip) {
@@ -150,8 +194,7 @@ app.post("/login", (req, res) => {
   }
   if (APP_PASSWORD && safeEqual(req.body.password || "", APP_PASSWORD)) {
     loginAttempts.delete(ip);
-    res.setHeader("Set-Cookie",
-      `${COOKIE_NAME}=${makeToken()}; Path=/; Max-Age=${COOKIE_MAX_AGE}; HttpOnly; SameSite=Lax${IS_PROD ? "; Secure" : ""}`);
+    setSessionCookie(res);
     return res.redirect("/");
   }
   loginAttempts.get(ip).push(Date.now());
@@ -163,10 +206,71 @@ app.post("/logout", (req, res) => {
   res.redirect("/login");
 });
 
+// Browser-Bibliothek für Passkeys (öffentlich, wird auf der Login-Seite gebraucht)
+app.get("/webauthn.js", (req, res) => {
+  res.sendFile(path.join(ROOT, "node_modules/@simplewebauthn/browser/dist/bundle/index.umd.min.js"));
+});
+
+// Gibt es schon einen Passkey? (für den Button auf der Login-Seite)
+app.get("/webauthn/status", async (req, res, next) => {
+  try {
+    const { rows } = await pool.query("SELECT count(*)::int AS n FROM passkeys");
+    res.json({ hasPasskey: rows[0].n > 0 });
+  } catch (e) { next(e); }
+});
+
+// Anmelden mit Passkey — Schritt 1: Challenge
+app.post("/webauthn/login/options", async (req, res, next) => {
+  try {
+    const { rpID } = rpFor(req);
+    const { rows } = await pool.query("SELECT id, transports FROM passkeys");
+    const options = await generateAuthenticationOptions({
+      rpID,
+      userVerification: "preferred",
+      allowCredentials: rows.map(r => ({ id: r.id, transports: r.transports || undefined }))
+    });
+    storeChallenge(res, options.challenge);
+    res.json(options);
+  } catch (e) { next(e); }
+});
+
+// Anmelden mit Passkey — Schritt 2: Antwort prüfen, Session setzen
+app.post("/webauthn/login/verify", async (req, res, next) => {
+  try {
+    const expectedChallenge = takeChallenge(req);
+    if (!expectedChallenge) return res.status(400).json({ error: "Anmeldung abgelaufen, bitte nochmals." });
+    const body = req.body || {};
+    const { rows } = await pool.query("SELECT * FROM passkeys WHERE id = $1", [body.id]);
+    if (!rows.length) return res.status(400).json({ error: "Passkey unbekannt." });
+    const pk = rows[0];
+    const { rpID, origin } = rpFor(req);
+    const result = await verifyAuthenticationResponse({
+      response: body,
+      expectedChallenge,
+      expectedOrigin: origin,
+      expectedRPID: rpID,
+      credential: {
+        id: pk.id,
+        publicKey: new Uint8Array(pk.public_key),
+        counter: Number(pk.counter),
+        transports: pk.transports || undefined
+      }
+    });
+    if (!result.verified) return res.status(401).json({ error: "Passkey ungültig." });
+    await pool.query("UPDATE passkeys SET counter = $1, last_used = now() WHERE id = $2",
+      [result.authenticationInfo.newCounter, pk.id]);
+    setSessionCookie(res, [clearChallengeCookie]);
+    res.json({ ok: true });
+  } catch (e) {
+    console.warn("Passkey-Login fehlgeschlagen:", e.message);
+    res.status(400).json({ error: "Passkey-Anmeldung fehlgeschlagen." });
+  }
+});
+
 // Ab hier: nur mit Login
 app.use((req, res, next) => {
   if (isAuthed(req)) return next();
-  if (req.path.startsWith("/api/")) return res.status(401).json({ error: "Nicht angemeldet" });
+  if (req.path.startsWith("/api/") || req.path.startsWith("/webauthn/")) return res.status(401).json({ error: "Nicht angemeldet" });
   return res.redirect("/login");
 });
 
@@ -220,6 +324,68 @@ app.put("/api/setlists", async (req, res, next) => {
     );
     res.json({ ok: true });
   } catch (e) { next(e); }
+});
+
+// ── Passkeys verwalten (nur angemeldet) ────────────────────────────────
+app.get("/passkeys", (req, res) => res.sendFile(path.join(ROOT, "public", "passkeys.html")));
+
+app.get("/api/passkeys", async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      "SELECT id, label, created_at, last_used FROM passkeys ORDER BY created_at");
+    res.json(rows);
+  } catch (e) { next(e); }
+});
+
+app.delete("/api/passkeys/:id", async (req, res, next) => {
+  try {
+    await pool.query("DELETE FROM passkeys WHERE id = $1", [req.params.id]);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.post("/webauthn/register/options", async (req, res, next) => {
+  try {
+    const { rpID } = rpFor(req);
+    const { rows } = await pool.query("SELECT id, transports FROM passkeys");
+    const options = await generateRegistrationOptions({
+      rpName: "Drum Chart Builder",
+      rpID,
+      userName: "Bruno",
+      userDisplayName: "Bruno",
+      userID: new TextEncoder().encode("dcb-owner"),
+      attestationType: "none",
+      excludeCredentials: rows.map(r => ({ id: r.id, transports: r.transports || undefined })),
+      authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" }
+    });
+    storeChallenge(res, options.challenge);
+    res.json(options);
+  } catch (e) { next(e); }
+});
+
+app.post("/webauthn/register/verify", async (req, res) => {
+  try {
+    const expectedChallenge = takeChallenge(req);
+    if (!expectedChallenge) return res.status(400).json({ error: "Einrichtung abgelaufen, bitte nochmals." });
+    const { rpID, origin } = rpFor(req);
+    const { response, label } = req.body || {};
+    const result = await verifyRegistrationResponse({
+      response, expectedChallenge, expectedOrigin: origin, expectedRPID: rpID
+    });
+    if (!result.verified) return res.status(400).json({ error: "Passkey konnte nicht geprüft werden." });
+    const c = result.registrationInfo.credential;
+    await pool.query(
+      `INSERT INTO passkeys (id, public_key, counter, transports, label)
+       VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING`,
+      [c.id, Buffer.from(c.publicKey), c.counter, JSON.stringify(c.transports || []),
+       String(label || "Passkey").slice(0, 60)]
+    );
+    res.setHeader("Set-Cookie", clearChallengeCookie);
+    res.json({ ok: true });
+  } catch (e) {
+    console.warn("Passkey-Einrichtung fehlgeschlagen:", e.message);
+    res.status(400).json({ error: "Passkey-Einrichtung fehlgeschlagen." });
+  }
 });
 
 // ── Frontend ───────────────────────────────────────────────────────────
