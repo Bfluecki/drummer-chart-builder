@@ -2443,7 +2443,7 @@
           </div>
         </div>
 
-        <div class="form-grid cols-5" style="margin-bottom:10px;">
+        <div class="form-grid cols-4" style="margin-bottom:10px;">
           <div class="field-group">
             <span class="field-label">Tempo (BPM)</span>
             <input id="tempo" placeholder="120" />
@@ -2466,17 +2466,6 @@
               <option>2/4</option>
               <option>5/4</option>
               <option>7/8</option>
-            </select>
-          </div>
-          <div class="field-group">
-            <span class="field-label">Template</span>
-            <select id="templateSelect">
-              <option value="">Template laden…</option>
-              <option>Jazz</option>
-              <option>Pop</option>
-              <option>Latin</option>
-              <option>Bossa</option>
-              <option>Waltz</option>
             </select>
           </div>
         </div>
@@ -2528,17 +2517,6 @@
         <div class="field-group" style="margin-top:14px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
             <span class="field-label" style="margin:0;">Form Builder &amp; Ablauf</span>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <select id="formStyleSuggest" class="btn btn-outline btn-sm" style="padding:4px 8px;font-size:11px;">
-                <option value="">Stil-Vorschlag laden…</option>
-                <option value="Jazz">Jazz</option>
-                <option value="Pop">Pop</option>
-                <option value="Funk">Funk</option>
-                <option value="Latin">Latin / Bossa</option>
-                <option value="Ballad">Ballad</option>
-                <option value="Waltz">Waltz</option>
-              </select>
-            </div>
           </div>
           <div id="formBuilder" style="overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch;"></div>
           <div id="ablaufTable" style="display:none;"></div>
@@ -3543,11 +3521,10 @@ function bindTopFields() {
   });
 
   document.getElementById("style").addEventListener("change", e => {
+    // Nur Angabe zum Song – überschreibt keine Drum Lines mehr
+    // (Grooves pro Teil über «Preset laden…» im Designer)
     song.style = e.target.value;
-    if (e.target.value === "Waltz") {
-      song.timeSignature = "3/4"; song.feel = "Jazz Waltz"; syncTopFields();
-    }
-    applyStyleToSections(e.target.value);
+    renderPreview(); saveLocal();
   });
 
   document.getElementById("feel").addEventListener("change", e => {
@@ -3559,7 +3536,8 @@ function bindTopFields() {
     renderSections(); renderPreview();
   });
 
-  document.getElementById("templateSelect").addEventListener("change", e => {
+  // Template-Auswahl entfernt (hätte den ganzen Song überschrieben)
+  document.getElementById("templateSelect")?.addEventListener("change", e => {
     const name = e.target.value; if (!name) return;
     const t = templates[name];
     song.style = t.style; song.feel = t.feel;
