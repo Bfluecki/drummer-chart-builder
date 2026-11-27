@@ -1823,6 +1823,52 @@
     }
 
 
+
+    /* ── ABLAUF (ROADMAP) ───────────────────────────────── */
+    .rm-empty { font-size:12px; color:var(--ink3); padding:10px 12px; border:1.5px dashed var(--line); border-radius:var(--r-md); }
+    .rm-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:7px 8px; margin-bottom:5px;
+      border:1.5px solid var(--line); border-left:4px solid #9ca3af; border-radius:0; background:var(--white,#fff); }
+    .rm-row.rm-solo  { border-left-color:#3b82f6; }
+    .rm-row.rm-trade { border-left-color:#f59e0b; }
+    .rm-row.rm-frame { border-left-color:#8b5cf6; }
+    .rm-idx { font:700 12px 'DM Mono',monospace; color:var(--ink3); min-width:16px; }
+    .rm-in { font-size:13px; padding:5px 8px; border:1px solid var(--line); border-radius:8px; background:var(--soft); color:var(--ink); }
+    .rm-row .rm-in { width:auto; flex:0 0 auto; min-width:0; height:32px; box-sizing:border-box; padding:4px 8px; font-size:13px; border-radius:8px; }
+    .rm-row select.rm-in { padding-right:24px; }
+    .rm-row .rm-type { font-weight:700; width:122px; }
+    .rm-row .rm-lead { width:92px; }
+    .rm-row .rm-num-in { width:54px; }
+    .rm-row .rm-note-in { flex:1 1 100px; width:auto; min-width:90px; }
+    .rm-unit { font-size:12px; color:var(--ink3); }
+    .rm-scope-ctl { display:inline-flex; align-items:center; gap:4px; }
+    .rm-bars { font:600 11px 'DM Mono',monospace; color:var(--ink3); min-width:38px; text-align:right; }
+    .rm-btns { display:inline-flex; gap:2px; }
+    .rm-btns { flex:0 0 auto; }
+    .rm-row .rm-btns button { width:26px !important; height:26px !important; min-width:0 !important; padding:0 !important;
+      border:1px solid var(--line); border-radius:6px; background:transparent; cursor:pointer; color:var(--ink2); font-size:13px; line-height:1; }
+    .rm-btns button:hover { border-color:var(--ink2); }
+    .rm-parts { flex-basis:100%; display:flex; gap:4px; flex-wrap:wrap; padding-left:22px; }
+    .rm-part { font:700 11px 'DM Sans',sans-serif; padding:3px 9px; border-radius:6px; border:1.5px solid var(--line); background:transparent; cursor:pointer; color:var(--ink2); }
+    .rm-part.on { background:#1d4ed8; border-color:#1d4ed8; color:#fff; }
+    .rm-strip { display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
+    .rm-chip { display:inline-flex; align-items:baseline; gap:4px; flex-wrap:wrap; font-size:11px; padding:3px 8px;
+      border-radius:6px; background:#f3f4f6; color:#111827; border:1px solid #e5e7eb; }
+    .rm-chip.rm-solo  { background:#eff6ff; color:#1e3a8a; border-color:#bfdbfe; }
+    .rm-chip.rm-trade { background:#fffbeb; color:#78350f; border-color:#fde68a; }
+    .rm-chip.rm-frame { background:#f5f3ff; color:#4c1d95; border-color:#ddd6fe; }
+    .rm-num { font:700 9px 'DM Mono',monospace; opacity:.6; }
+    .rm-scope { opacity:.75; }
+    .rm-note { font-style:italic; opacity:.75; }
+    .rm-note::before { content:'· '; }
+    .rm-arrow { color:#9ca3af; font-size:11px; }
+    .rm-total { font-size:10px; color:var(--ink3); margin-top:5px; font-family:'DM Mono',monospace; }
+    .rm-dark .rm-chip { background:#1f2937; color:#f3f4f6; border-color:#374151; }
+    .rm-dark .rm-chip.rm-solo  { background:#1e3a8a; color:#dbeafe; border-color:#1d4ed8; }
+    .rm-dark .rm-chip.rm-trade { background:#78350f; color:#fef3c7; border-color:#b45309; }
+    .rm-dark .rm-chip.rm-frame { background:#4c1d95; color:#ede9fe; border-color:#6d28d9; }
+    .rm-total.rm-dark { color:#9ca3af; }
+    .perf-roadmap { flex-basis:100%; margin-top:6px; }
+    .perf-roadmap .rm-chip { font-size:14px; padding:5px 10px; }
     /* ── AKKORDZEILE (iReal-Stil) ───────────────────────── */
     .ch-row { display:flex; align-items:stretch; margin:6px 0 2px; }
     .ch-lead { flex-shrink:0; display:flex; align-items:flex-start; justify-content:flex-start; padding-left:4px; }
@@ -2524,6 +2570,22 @@
           <div id="formBuilder" style="overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch;"></div>
           <div id="ablaufTable" style="display:none;"></div>
         </div>
+
+        <div class="field-group" style="margin-top:14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+            <span class="field-label" style="margin:0;">Ablauf (Roadmap)</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" data-rm-add="head">+ Thema</button>
+              <button type="button" class="btn btn-outline btn-sm" data-rm-add="solo">+ Solo</button>
+              <button type="button" class="btn btn-outline btn-sm" data-rm-add="trading">+ Trading</button>
+              <button type="button" class="btn btn-outline btn-sm" data-rm-add="intro">+ Intro</button>
+              <button type="button" class="btn btn-outline btn-sm" data-rm-add="ending">+ Ending</button>
+              <button type="button" class="btn btn-outline btn-sm" id="rmStandardBtn" title="Typischen Jazz-Ablauf vorschlagen">Jazz-Standard</button>
+            </div>
+          </div>
+          <div id="roadmapEditor"></div>
+          <div id="roadmapEditorSummary" style="margin-top:8px;"></div>
+        </div>
       </div>
 
       <!-- RIGHT: Groove-Legende -->
@@ -2689,6 +2751,7 @@
 
         <!-- ── ABLAUF + LEAD ── -->
         <div id="pAblaufLine" style="display:none;margin:6px 0 2px;font-size:11px;color:var(--ink3);"></div>
+        <div id="pRoadmap" style="display:none;margin:8px 0 4px;"></div>
 
         <!-- ── MAIN: Ablauf full width ── -->
         <div class="a4-body" style="grid-template-columns:1fr;">
@@ -4893,6 +4956,230 @@ function renderGrid(section) {
 }
 
 // ── SECTIONS RENDERER ────────────────────────────────
+// ══════════════════════════════════════════════════════════════════
+// ABLAUF (ROADMAP) — getrennt von der Form
+// song.roadmap = [{ id, type, lead, lead2, trade, scope:{ mode:'form'|'parts'|'bars',
+//                   count, parts:[sectionIds], bars }, note }]
+// ══════════════════════════════════════════════════════════════════
+const RM_TYPES = [
+  ["intro", "Intro"], ["head", "Thema"], ["solo", "Solo"], ["trading", "Trading"],
+  ["shout", "Shout / Soli"], ["vamp", "Vamp"], ["headout", "Thema out"], ["ending", "Ending"]
+];
+const RM_LEADS = ["Voc", "Sax", "Trompete", "Posaune", "Piano", "Gitarre", "Bass", "Drums", "Band"];
+const RM_TYPE_CLASS = { solo: "rm-solo", trading: "rm-trade", intro: "rm-frame", ending: "rm-frame", vamp: "rm-frame" };
+
+function rmTypeLabel(e) {
+  const t = (RM_TYPES.find(x => x[0] === e.type) || [, "Teil"])[1];
+  return e.type === "trading" ? `Trading ${e.trade || "4s"}` : t;
+}
+function rmFormBars(sg) {
+  return (sg.sections || []).reduce((n, x) => n + parseBars(x.bars || "1") * Math.max(1, parseInt(x.repeat) || 1), 0);
+}
+// Teil-Labels: bei mehrfachen Namen nummerieren (A1, A2, B, A3)
+function rmPartLabels(sg) {
+  const secs = sg.sections || [];
+  const total = {}, seen = {};
+  secs.forEach(x => { const k = normalizeFormName(x.name || "?"); total[k] = (total[k] || 0) + 1; });
+  const map = {};
+  secs.forEach(x => {
+    const k = normalizeFormName(x.name || "?");
+    seen[k] = (seen[k] || 0) + 1;
+    map[x.id] = total[k] > 1 ? k + seen[k] : k;
+  });
+  return map;
+}
+function rmEntryBars(sg, e) {
+  const sc = e.scope || {};
+  const cnt = Math.max(1, parseInt(sc.count) || 1);
+  if (sc.mode === "bars")  return Math.max(0, parseInt(sc.bars) || 0);
+  if (sc.mode === "parts") {
+    const ids = new Set(sc.parts || []);
+    return cnt * (sg.sections || []).filter(x => ids.has(x.id)).reduce((n, x) => n + parseBars(x.bars || "1"), 0);
+  }
+  return cnt * rmFormBars(sg);
+}
+function rmScopeLabel(sg, e) {
+  const sc = e.scope || {};
+  const cnt = Math.max(1, parseInt(sc.count) || 1);
+  if (sc.mode === "bars") return `${parseInt(sc.bars) || 0} Takte`;
+  if (sc.mode === "parts") {
+    const lbl = rmPartLabels(sg);
+    const names = (sc.parts || []).map(id => lbl[id]).filter(Boolean);
+    return (names.length ? "nur " + names.join(" ") : "Teile wählen") + (cnt > 1 ? ` ×${cnt}` : "");
+  }
+  return cnt > 1 ? `${cnt} Chorusse` : "1 Chorus";
+}
+function rmLeadLabel(e) {
+  if (e.type === "trading") return [e.lead, e.lead2 || "Drums"].filter(Boolean).join(" / ");
+  return e.lead || "";
+}
+
+// Roadmap als Chips + Gesamtlänge (für Editor, Notation, Chart, Live)
+function roadmapSummaryHTML(sg, opts = {}) {
+  const rm = sg.roadmap || [];
+  if (!rm.length) return "";
+  const chips = rm.map((e, i) => {
+    const lead = rmLeadLabel(e);
+    const note = e.note ? `<span class="rm-note">${escapeHtml(e.note)}</span>` : "";
+    return `<span class="rm-chip ${RM_TYPE_CLASS[e.type] || ""}">
+      <span class="rm-num">${i + 1}</span><b>${escapeHtml(rmTypeLabel(e))}</b>${lead ? " · " + escapeHtml(lead) : ""}
+      <span class="rm-scope">${escapeHtml(rmScopeLabel(sg, e))}</span>${note}</span>`;
+  }).join('<span class="rm-arrow">→</span>');
+  const bars = rm.reduce((n, e) => n + rmEntryBars(sg, e), 0);
+  const fb = rmFormBars(sg);
+  const tempo = parseFloat(sg.tempo) || 0;
+  const beats = getBeatsPerBar(sg.timeSignature || "4/4");
+  let dur = "";
+  if (tempo > 0) {
+    const sec = Math.round(bars * beats * 60 / tempo);
+    dur = ` · ca. ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} bei ${tempo} BPM`;
+  }
+  const chor = fb ? ` · ${(bars / fb).toFixed(bars % fb ? 1 : 0).replace(".", ",")} Chorusse à ${fb} Takte` : "";
+  return `<div class="rm-strip${opts.dark ? " rm-dark" : ""}">${chips}</div>
+    <div class="rm-total${opts.dark ? " rm-dark" : ""}">${bars} Takte${chor}${dur}</div>`;
+}
+
+function rmNewEntry(type) {
+  const isFrame = type === "intro" || type === "ending" || type === "vamp";
+  return {
+    id: uid(), type,
+    lead: type === "head" || type === "headout" ? "Voc" : type === "solo" ? "Sax" : type === "trading" ? "Sax" : "",
+    lead2: type === "trading" ? "Drums" : "",
+    trade: type === "trading" ? "4s" : "",
+    scope: isFrame ? { mode: "bars", bars: type === "ending" ? 4 : 8, count: 1, parts: [] }
+                   : { mode: "form", count: 1, parts: [] },
+    note: ""
+  };
+}
+
+function rmChanged() { saveLocal(); renderRoadmapEditor(); renderPreview(); }
+
+function renderRoadmapEditor() {
+  const host = document.getElementById("roadmapEditor");
+  if (!host) return;
+  if (!Array.isArray(song.roadmap)) song.roadmap = [];
+  const rm = song.roadmap;
+  const lbl = rmPartLabels(song);
+  const opt = (v, t, cur) => `<option value="${escapeHtml(v)}"${v === cur ? " selected" : ""}>${escapeHtml(t)}</option>`;
+  const leadList = `<datalist id="rmLeadList">${RM_LEADS.map(l => `<option value="${l}">`).join("")}</datalist>`;
+
+  if (!rm.length) {
+    host.innerHTML = leadList + `<div class="rm-empty">Noch kein Ablauf. Mit den Buttons oben Teile hinzufügen oder «Jazz-Standard» als Vorschlag laden.</div>`;
+  } else {
+    host.innerHTML = leadList + rm.map((e, i) => {
+      const sc = e.scope || (e.scope = { mode: "form", count: 1, parts: [] });
+      let scopeCtl = `<select data-rm="mode" class="rm-in">
+          ${opt("form", "Ganze Form", sc.mode)}${opt("parts", "Nur Teile", sc.mode)}${opt("bars", "Takte", sc.mode)}
+        </select>`;
+      if (sc.mode === "bars") {
+        scopeCtl += `<input data-rm="bars" class="rm-in rm-num-in" type="number" min="1" value="${parseInt(sc.bars) || 8}" title="Anzahl Takte"> <span class="rm-unit">Takte</span>`;
+      } else {
+        scopeCtl += `<input data-rm="count" class="rm-in rm-num-in" type="number" min="1" value="${Math.max(1, parseInt(sc.count) || 1)}" title="Wie oft"> <span class="rm-unit">×</span>`;
+      }
+      const parts = sc.mode === "parts"
+        ? `<div class="rm-parts">${(song.sections || []).map(x =>
+            `<button type="button" class="rm-part${(sc.parts || []).includes(x.id) ? " on" : ""}" data-rm-part="${x.id}">${escapeHtml(lbl[x.id])}</button>`).join("")}</div>`
+        : "";
+      const trade = e.type === "trading"
+        ? `<select data-rm="trade" class="rm-in" title="Wechsel">${["2s","4s","8s"].map(t => opt(t, t, e.trade || "4s")).join("")}</select>
+           <span class="rm-unit">mit</span><input data-rm="lead2" class="rm-in rm-lead" list="rmLeadList" value="${escapeHtml(e.lead2 || "Drums")}">`
+        : "";
+      return `<div class="rm-row ${RM_TYPE_CLASS[e.type] || ""}" data-rm-id="${e.id}">
+        <span class="rm-idx">${i + 1}</span>
+        <select data-rm="type" class="rm-in rm-type">${RM_TYPES.map(([v, t]) => opt(v, t, e.type)).join("")}</select>
+        <input data-rm="lead" class="rm-in rm-lead" list="rmLeadList" placeholder="Lead" value="${escapeHtml(e.lead || "")}">
+        ${trade}
+        <span class="rm-scope-ctl">${scopeCtl}</span>
+        <input data-rm="note" class="rm-in rm-note-in" placeholder="Notiz" title="Notiz, z.B. Brushes, leise" value="${escapeHtml(e.note || "")}">
+        <span class="rm-bars">${rmEntryBars(song, e)} T</span>
+        <span class="rm-btns">
+          <button type="button" data-rm-move="-1" title="Nach oben">↑</button>
+          <button type="button" data-rm-move="1" title="Nach unten">↓</button>
+          <button type="button" data-rm-del title="Entfernen">×</button>
+        </span>
+        ${parts}
+      </div>`;
+    }).join("");
+  }
+  const sum = document.getElementById("roadmapEditorSummary");
+  if (sum) sum.innerHTML = rm.length ? roadmapSummaryHTML(song) : "";
+
+  host.querySelectorAll(".rm-row").forEach(row => {
+    const e = rm.find(x => x.id === row.dataset.rmId);
+    if (!e) return;
+    row.querySelectorAll("[data-rm]").forEach(ctl => {
+      const key = ctl.dataset.rm;
+      const ev = ctl.tagName === "SELECT" ? "change" : "change";
+      ctl.addEventListener(ev, () => {
+        const v = ctl.value;
+        if (key === "type") {
+          const fresh = rmNewEntry(v);
+          e.type = v;
+          if (v === "trading") { e.trade = e.trade || "4s"; e.lead2 = e.lead2 || "Drums"; }
+          if (["intro", "ending", "vamp"].includes(v) && e.scope.mode === "form") e.scope = fresh.scope;
+        } else if (key === "mode") {
+          e.scope.mode = v;
+          if (v === "bars" && !e.scope.bars) e.scope.bars = 8;
+          if (v === "parts" && !(e.scope.parts || []).length) e.scope.parts = (song.sections[0] ? [song.sections[0].id] : []);
+        } else if (key === "count") e.scope.count = Math.max(1, parseInt(v) || 1);
+        else if (key === "bars")   e.scope.bars  = Math.max(1, parseInt(v) || 1);
+        else e[key] = v.trim();
+        rmChanged();
+      });
+    });
+    row.querySelectorAll("[data-rm-part]").forEach(b => b.addEventListener("click", () => {
+      const id = b.dataset.rmPart;
+      const set = new Set(e.scope.parts || []);
+      set.has(id) ? set.delete(id) : set.add(id);
+      e.scope.parts = (song.sections || []).map(x => x.id).filter(x => set.has(x)); // Reihenfolge der Form
+      rmChanged();
+    }));
+    row.querySelectorAll("[data-rm-move]").forEach(b => b.addEventListener("click", () => {
+      const i = rm.indexOf(e), j = i + Number(b.dataset.rmMove);
+      if (j < 0 || j >= rm.length) return;
+      [rm[i], rm[j]] = [rm[j], rm[i]];
+      rmChanged();
+    }));
+    row.querySelector("[data-rm-del]")?.addEventListener("click", () => {
+      rm.splice(rm.indexOf(e), 1);
+      rmChanged();
+    });
+  });
+}
+
+function rmAdd(type) {
+  if (!Array.isArray(song.roadmap)) song.roadmap = [];
+  // Ending/Thema out ans Ende, Intro an den Anfang, sonst vor Thema out/Ending einfügen
+  const entry = rmNewEntry(type);
+  const rm = song.roadmap;
+  if (type === "intro") rm.unshift(entry);
+  else if (type === "ending" || type === "headout") rm.push(entry);
+  else {
+    let pos = rm.findIndex(x => x.type === "headout" || x.type === "ending");
+    if (pos < 0) pos = rm.length;
+    rm.splice(pos, 0, entry);
+  }
+  rmChanged();
+}
+
+function rmLoadStandard() {
+  if ((song.roadmap || []).length && !confirm("Bestehenden Ablauf durch den Jazz-Standard ersetzen?")) return;
+  const mk = (type, lead, extra = {}) => Object.assign(rmNewEntry(type), lead !== undefined ? { lead } : {}, extra);
+  song.roadmap = [
+    mk("head", "Voc"),
+    mk("solo", "Sax"),
+    mk("solo", "Piano"),
+    mk("solo", "Bass", { note: "Brushes, leise" }),
+    mk("trading", "Sax", { lead2: "Drums", trade: "4s" }),
+    mk("headout", "Voc"),
+    mk("ending", "", { note: "" })
+  ];
+  rmChanged();
+}
+
+document.querySelectorAll("[data-rm-add]").forEach(b => b.addEventListener("click", () => rmAdd(b.dataset.rmAdd)));
+document.getElementById("rmStandardBtn")?.addEventListener("click", rmLoadStandard);
+
 function renderAblauf() {
   const host = document.getElementById("ablaufTable");
   if (!host) return;
@@ -5546,6 +5833,7 @@ function renderSections() {
 
   renderAblauf();
   renderFormBuilder();
+  renderRoadmapEditor();
 }
 
 function handleSectionFieldChange(e) {
@@ -5724,6 +6012,14 @@ function renderPreview() {
   document.getElementById("pFormCompact").textContent =
     seq.every(n=>/^[A-F]$/.test(n)) ? seq.join("") : seq.join(" / ");
 
+  // Ablauf (Roadmap)
+  const rmEl = document.getElementById("pRoadmap");
+  if (rmEl) {
+    const html = roadmapSummaryHTML(song);
+    rmEl.innerHTML = html ? `<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3);margin-bottom:6px;">Ablauf</div>${html}` : "";
+    rmEl.style.display = html ? "" : "none";
+  }
+
   // Ablauf + Lead summary line
   const ablaufEl = document.getElementById("pAblaufLine");
   if (ablaufEl) {
@@ -5751,7 +6047,7 @@ function renderPreview() {
       }).join("");
       ablaufEl.innerHTML = `
         <div style="margin-top:8px;">
-          <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3);margin-bottom:6px;">Ablauf &amp; Lead</div>
+          <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3);margin-bottom:6px;">Form</div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;">${cols}</div>
         </div>`;
       ablaufEl.style.display = "";
@@ -7877,7 +8173,10 @@ function perfShow() {
     }).join("");
   }).join("");
   const ablaufEl = document.getElementById("perfAblauf");
-  if (ablaufEl) ablaufEl.innerHTML = ablauf || "";
+  if (ablaufEl) {
+    const rm = roadmapSummaryHTML(data, { dark: true });
+    ablaufEl.innerHTML = (ablauf || "") + (rm ? `<div class="perf-roadmap">${rm}</div>` : "");
+  }
 
   // ── Notation (dark theme) ────────────────────────────────────────
   const notationEl = document.getElementById("perfNotation");
