@@ -33,6 +33,18 @@ Zusätzlich hat jedes Gerät seine Songs lokal im Browser.
 Das Backup läuft danach automatisch spätestens alle 20 Stunden. Im Repo entstehen
 `backups/2026/2026-11-27.json` (eine Datei pro Tag) und `backups/latest.json`.
 
+## Fehlerbehebung
+
+Die Seite /backup zeigt die genaue Ursache an:
+
+| Meldung | Lösung |
+|---|---|
+| «Token ist gültig …, sieht das Repo aber nicht» | GitHub → Settings → Developer settings → Fine-grained tokens → Token → **Edit** → *Repository access*: «Only select repositories» → `drum-chart-backups` wählen. *Permissions*: Contents = Read and write → **Update**. Token-Wert bleibt gleich. (So war es bei der Ersteinrichtung am 27.11.2026: Der Token hatte noch keinen Repo-Zugriff.) |
+| «Token ungültig oder unvollständig kopiert» | Neuen Token erstellen, mit dem Kopier-Symbol kopieren und in Railway bei `BACKUP_GITHUB_TOKEN` ersetzen |
+| «Backup-Repo ist öffentlich» | Repo → Settings → Change visibility → Private |
+
+Nicht auf «Regenerate token» klicken, ausser der Token soll bewusst ersetzt werden. Danach muss der neue Wert in Railway eingetragen werden.
+
 ## Wiederherstellen
 
 Alles läuft über die Seite **/backup**, in der App erreichbar unter Songs → Footer → «💾 Backup»:
