@@ -18,6 +18,7 @@ const {
   generateRegistrationOptions, verifyRegistrationResponse,
   generateAuthenticationOptions, verifyAuthenticationResponse
 } = require("@simplewebauthn/server");
+const { createBackup } = require("./backup");
 
 const PORT           = process.env.PORT || 3000;
 const APP_PASSWORD   = process.env.APP_PASSWORD || "";
@@ -43,6 +44,7 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.DATABASE_URL.includes("sslmode=require") ? { rejectUnauthorized: false } : false
 });
+const backup = createBackup(pool);
 
 // ── Datenbank ──────────────────────────────────────────────────────────
 async function initDb() {
@@ -67,6 +69,7 @@ async function initDb() {
       last_used   TIMESTAMPTZ
     );
   `);
+  await backup.initSchema();
 
   // Einmaliger Import der bestehenden Songs aus dem Repo (songs/*.json, setlists.json)
   const { rows } = await pool.query("SELECT count(*)::int AS n FROM songs");
@@ -174,7 +177,7 @@ function tooManyAttempts(ip) {
 const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
-app.use(express.json({ limit: "5mb" }));
+app.use(express.json({ limit: "20mb" }));
 app.use(express.urlencoded({ extended: false }));
 
 app.get("/health", (req, res) => res.json({ ok: true }));
@@ -277,7 +280,7 @@ app.use((req, res, next) => {
 // ── API: Songs ─────────────────────────────────────────────────────────
 app.get("/api/songs", async (req, res, next) => {
   try {
-    const { rows } = await pool.query("SELECT entry FROM songs ORDER BY updated_at DESC");
+    const { rows } = await pool.query("SELECT entry FROM songs WHERE deleted_at IS NULL ORDER BY updated_at DESC");
     res.json(rows.map(r => r.entry));
   } catch (e) { next(e); }
 });
@@ -290,9 +293,10 @@ app.put("/api/songs/:name", async (req, res, next) => {
       return res.status(400).json({ error: "Ungültiger Song" });
     }
     entry.name = name;
+    await backup.saveSongVersion(pool, name, entry, "Änderung");
     await pool.query(
-      `INSERT INTO songs (name, entry, updated_at) VALUES ($1, $2, now())
-       ON CONFLICT (name) DO UPDATE SET entry = EXCLUDED.entry, updated_at = now()`,
+      `INSERT INTO songs (name, entry, updated_at, deleted_at) VALUES ($1, $2, now(), NULL)
+       ON CONFLICT (name) DO UPDATE SET entry = EXCLUDED.entry, updated_at = now(), deleted_at = NULL`,
       [name, entry]
     );
     res.json({ ok: true });
@@ -301,7 +305,8 @@ app.put("/api/songs/:name", async (req, res, next) => {
 
 app.delete("/api/songs/:name", async (req, res, next) => {
   try {
-    await pool.query("DELETE FROM songs WHERE name = $1", [req.params.name]);
+    // In den Papierkorb (30 Tage), nicht endgültig löschen
+    await pool.query("UPDATE songs SET deleted_at = now() WHERE name = $1 AND deleted_at IS NULL", [req.params.name]);
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
@@ -317,6 +322,7 @@ app.get("/api/setlists", async (req, res, next) => {
 app.put("/api/setlists", async (req, res, next) => {
   try {
     if (!req.body || typeof req.body !== "object") return res.status(400).json({ error: "Ungültig" });
+    await backup.saveKvVersion(pool, "setlists", req.body);
     await pool.query(
       `INSERT INTO kv (key, value, updated_at) VALUES ('setlists', $1, now())
        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
@@ -337,11 +343,111 @@ app.get("/api/grooves", async (req, res, next) => {
 app.put("/api/grooves", async (req, res, next) => {
   try {
     if (!Array.isArray(req.body)) return res.status(400).json({ error: "Ungültig" });
+    await backup.saveKvVersion(pool, "grooves", req.body);
     await pool.query(
       `INSERT INTO kv (key, value, updated_at) VALUES ('grooves', $1, now())
        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
       [JSON.stringify(req.body)]
     );
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+// ── Backup ─────────────────────────────────────────────────────────────
+app.get("/backup", (req, res) => res.sendFile(path.join(ROOT, "public", "backup.html")));
+
+app.get("/api/backup/status", async (req, res, next) => {
+  try {
+    const st = await backup.getState();
+    const cfg = backup.offsiteConfig();
+    const counts = (await pool.query(`SELECT
+        (SELECT count(*) FROM songs WHERE deleted_at IS NULL)::int AS songs,
+        (SELECT count(*) FROM songs WHERE deleted_at IS NOT NULL)::int AS trash,
+        (SELECT count(*) FROM song_versions)::int AS versions,
+        (SELECT count(*) FROM backups)::int AS snapshots`)).rows[0];
+    const snaps = (await pool.query(
+      "SELECT id, created_at, reason, jsonb_array_length(snapshot->'songs') AS songs FROM backups ORDER BY created_at DESC")).rows;
+    res.json({ state: st, offsite: cfg, counts, snapshots: snaps,
+               keepVersions: backup.KEEP_VERSIONS, trashDays: backup.TRASH_DAYS });
+  } catch (e) { next(e); }
+});
+
+app.post("/api/backup/run", async (req, res, next) => {
+  try { res.json(await backup.runBackup("Manuell")); } catch (e) { next(e); }
+});
+
+app.get("/api/backup/export", async (req, res, next) => {
+  try {
+    const snap = await backup.buildSnapshot();
+    const day = snap.created_at.slice(0, 10);
+    res.setHeader("Content-Disposition", `attachment; filename="DrumChartBuilder_Backup_${day}.json"`);
+    res.type("application/json").send(JSON.stringify(snap, null, 2));
+  } catch (e) { next(e); }
+});
+
+app.get("/api/backup/snapshots/:id", async (req, res, next) => {
+  try {
+    const { rows } = await pool.query("SELECT created_at, snapshot FROM backups WHERE id = $1", [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: "Nicht gefunden" });
+    const day = new Date(rows[0].created_at).toISOString().slice(0, 10);
+    res.setHeader("Content-Disposition", `attachment; filename="DrumChartBuilder_Backup_${day}_${req.params.id}.json"`);
+    res.type("application/json").send(JSON.stringify(rows[0].snapshot, null, 2));
+  } catch (e) { next(e); }
+});
+
+app.post("/api/backup/restore", async (req, res) => {
+  try {
+    const { snapshot, snapshotId, mode } = req.body || {};
+    let snap = snapshot;
+    if (!snap && snapshotId) {
+      const { rows } = await pool.query("SELECT snapshot FROM backups WHERE id = $1", [snapshotId]);
+      if (!rows.length) return res.status(404).json({ error: "Snapshot nicht gefunden" });
+      snap = rows[0].snapshot;
+    }
+    const r = await backup.restoreSnapshot(snap, mode === "replace" ? "replace" : "merge");
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+// Versionsverlauf pro Song
+app.get("/api/songs/:name/versions", async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, saved_at, reason, entry->>'savedAt' AS saved_label,
+              jsonb_array_length(COALESCE(entry->'data'->'sections','[]'::jsonb)) AS sections
+       FROM song_versions WHERE name = $1 ORDER BY saved_at DESC, id DESC`, [req.params.name]);
+    res.json(rows);
+  } catch (e) { next(e); }
+});
+
+app.post("/api/songs/:name/versions/:id/restore", async (req, res, next) => {
+  try {
+    const { rows } = await pool.query("SELECT entry FROM song_versions WHERE id = $1 AND name = $2", [req.params.id, req.params.name]);
+    if (!rows.length) return res.status(404).json({ error: "Version nicht gefunden" });
+    const entry = { ...rows[0].entry, name: req.params.name, savedAt: new Date().toLocaleString("de-CH") };
+    await backup.saveSongVersion(pool, req.params.name, entry, "Vor Wiederherstellung");
+    await pool.query(
+      `INSERT INTO songs (name, entry, updated_at, deleted_at) VALUES ($1, $2, now(), NULL)
+       ON CONFLICT (name) DO UPDATE SET entry = EXCLUDED.entry, updated_at = now(), deleted_at = NULL`,
+      [req.params.name, entry]);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+// Papierkorb
+app.get("/api/trash", async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      "SELECT name, deleted_at FROM songs WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC");
+    res.json(rows);
+  } catch (e) { next(e); }
+});
+
+app.post("/api/trash/:name/restore", async (req, res, next) => {
+  try {
+    await pool.query("UPDATE songs SET deleted_at = NULL, updated_at = now() WHERE name = $1", [req.params.name]);
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
@@ -430,5 +536,8 @@ app.use((err, req, res, next) => {
 });
 
 initDb()
-  .then(() => app.listen(PORT, () => console.log(`🥁 Drum Chart Builder läuft auf Port ${PORT}`)))
+  .then(() => {
+    backup.startScheduler();
+    app.listen(PORT, () => console.log(`🥁 Drum Chart Builder läuft auf Port ${PORT}`));
+  })
   .catch(err => { console.error("❌ Datenbank-Init fehlgeschlagen:", err); process.exit(1); });

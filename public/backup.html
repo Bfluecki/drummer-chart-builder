@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f1117" />
+  <title>Drum Chart Builder · Backup</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0f1117; color: #f4f4f5;
+      font-family: -apple-system, BlinkMacSystemFont, "DM Sans", "Segoe UI", sans-serif;
+      display: flex; justify-content: center; padding: 40px 16px 80px; }
+    main { width: min(720px, 100%); display: flex; flex-direction: column; gap: 16px; }
+    h1 { margin: 0; font-size: 22px; }
+    h2 { margin: 0 0 10px; font-size: 16px; }
+    p  { margin: 0; color: #a1a1aa; font-size: 14px; line-height: 1.5; }
+    a  { color: #a1a1aa; font-size: 14px; }
+    .card { background: #1a1d27; border: 1px solid #2a2e3b; border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+    .stat { background: #0f1117; border: 1px solid #2a2e3b; border-radius: 10px; padding: 10px 12px; }
+    .stat b { display: block; font-size: 20px; }
+    .stat span { font-size: 12px; color: #a1a1aa; }
+    button, .btn { font-size: 14px; font-weight: 600; padding: 9px 14px; border: 0; border-radius: 10px;
+      background: #f97316; color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
+    button.ghost, .btn.ghost { background: transparent; color: #f4f4f5; border: 1px solid #3a3f4f; font-weight: 500; }
+    button.small { padding: 5px 10px; font-size: 13px; }
+    select, input[type=file] { font-size: 14px; padding: 8px 10px; border-radius: 10px; border: 1px solid #3a3f4f; background: #0f1117; color: #f4f4f5; }
+    ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #2a2e3b; border-radius: 10px; font-size: 14px; }
+    li small { color: #71717a; display: block; font-size: 12px; margin-top: 2px; }
+    .ok { color: #4ade80; } .warn { color: #fbbf24; } .err { color: #f87171; }
+    .msg { font-size: 14px; min-height: 1em; }
+  </style>
+</head>
+<body>
+<main>
+  <a href="/">← Zurück zur App</a>
+  <h1>💾 Backup</h1>
+  <p>Drei Ebenen schützen deine Daten: Versionen und Papierkorb in der Datenbank, ein tägliches Backup in dein privates GitHub-Repo, und Sicherungsdateien zum Herunterladen.</p>
+
+  <div class="card">
+    <h2>Status</h2>
+    <div class="grid" id="stats"></div>
+    <div id="offsite" style="font-size:14px;"></div>
+    <div class="row">
+      <button id="runBtn">Backup jetzt erstellen</button>
+      <a class="btn ghost" href="/api/backup/export">⬇ Sicherung herunterladen</a>
+    </div>
+    <div class="msg" id="runMsg"></div>
+  </div>
+
+  <div class="card">
+    <h2>Wiederherstellen</h2>
+    <p>Vor jeder Wiederherstellung wird der aktuelle Stand automatisch gesichert.</p>
+    <div class="row">
+      <select id="restoreSource"></select>
+      <select id="restoreMode">
+        <option value="merge">Zusammenführen – Songs aus der Sicherung übernehmen, andere behalten</option>
+        <option value="replace">Ersetzen – exakt Stand der Sicherung (andere Songs → Papierkorb)</option>
+      </select>
+    </div>
+    <div class="row" id="fileRow" style="display:none;">
+      <input type="file" id="restoreFile" accept=".json,application/json" />
+    </div>
+    <div class="row"><button id="restoreBtn" class="ghost">Wiederherstellen</button></div>
+    <div class="msg" id="restoreMsg"></div>
+  </div>
+
+  <div class="card">
+    <h2>Versionen eines Songs</h2>
+    <p>Bei jeder Änderung wird der vorherige Stand gespeichert (die letzten <span id="keepV">30</span>).</p>
+    <div class="row"><select id="songSelect"><option value="">Song wählen…</option></select></div>
+    <ul id="versions"></ul>
+  </div>
+
+  <div class="card">
+    <h2>Papierkorb</h2>
+    <p>Gelöschte Songs bleiben <span id="trashDays">30</span> Tage hier.</p>
+    <ul id="trash"></ul>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = d => d ? new Date(d).toLocaleString("de-CH", { dateStyle: "medium", timeStyle: "short" }) : "noch nie";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (r.status === 401) { location.href = "/login"; throw new Error("Nicht angemeldet"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+
+async function loadStatus() {
+  const s = await api("/api/backup/status");
+  $("keepV").textContent = s.keepVersions; $("trashDays").textContent = s.trashDays;
+  const st = s.state || {};
+  $("stats").innerHTML = [
+    [s.counts.songs, "Songs"], [s.counts.versions, "gespeicherte Versionen"],
+    [s.counts.snapshots, "tägliche Snapshots"], [s.counts.trash, "im Papierkorb"]
+  ].map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
+  let off;
+  if (!s.offsite.enabled) off = `<span class="warn">⚠ Offsite-Backup (GitHub): ${esc(s.offsite.reason)}</span>`;
+  else if (st.lastOffsiteResult === "OK") off = `<span class="ok">✓ Offsite-Backup nach ${esc(s.offsite.repo)}: zuletzt ${fmt(st.lastOffsite)}</span>`;
+  else off = `<span class="err">✗ Offsite-Backup nach ${esc(s.offsite.repo)}: ${esc(st.lastOffsiteResult || "noch nicht gelaufen")}</span>`;
+  $("offsite").innerHTML = `Letzter Snapshot: ${fmt(st.lastLocal)}<br>${off}`;
+
+  $("restoreSource").innerHTML = `<option value="file">Aus Datei…</option>` +
+    s.snapshots.map(b => `<option value="${b.id}">Snapshot ${fmt(b.created_at)} · ${esc(b.reason)} · ${b.songs} Songs</option>`).join("");
+  $("fileRow").style.display = $("restoreSource").value === "file" ? "" : "none";
+}
+
+async function loadSongs() {
+  const songs = await api("/api/songs");
+  $("songSelect").innerHTML = `<option value="">Song wählen…</option>` +
+    songs.map(s => s.name).sort((a, b) => a.localeCompare(b)).map(n => `<option>${esc(n)}</option>`).join("");
+}
+
+async function loadVersions() {
+  const name = $("songSelect").value;
+  const ul = $("versions");
+  if (!name) { ul.innerHTML = ""; return; }
+  const list = await api(`/api/songs/${encodeURIComponent(name)}/versions`);
+  if (!list.length) { ul.innerHTML = `<li><span>Noch keine früheren Versionen.</span></li>`; return; }
+  ul.innerHTML = list.map(v => `<li><div>${fmt(v.saved_at)}<small>${esc(v.reason || "")} · ${v.sections} Teile</small></div>
+      <button class="small ghost" data-v="${v.id}">Wiederherstellen</button></li>`).join("");
+  ul.querySelectorAll("[data-v]").forEach(b => b.onclick = async () => {
+    if (!confirm(`«${name}» auf den Stand vom ${b.closest("li").firstChild.textContent} zurücksetzen?\nDer aktuelle Stand wird vorher als Version gespeichert.`)) return;
+    await api(`/api/songs/${encodeURIComponent(name)}/versions/${b.dataset.v}/restore`, { method: "POST" });
+    alert("Wiederhergestellt. Die App übernimmt den Stand beim nächsten Öffnen bzw. Sync.");
+    loadVersions(); loadStatus();
+  });
+}
+
+async function loadTrash() {
+  const list = await api("/api/trash");
+  const ul = $("trash");
+  if (!list.length) { ul.innerHTML = `<li><span>Papierkorb ist leer.</span></li>`; return; }
+  ul.innerHTML = list.map(t => `<li><div>${esc(t.name)}<small>gelöscht ${fmt(t.deleted_at)}</small></div>
+      <button class="small ghost" data-n="${esc(t.name)}">Zurückholen</button></li>`).join("");
+  ul.querySelectorAll("[data-n]").forEach(b => b.onclick = async () => {
+    await api(`/api/trash/${encodeURIComponent(b.dataset.n)}/restore`, { method: "POST" });
+    loadTrash(); loadSongs(); loadStatus();
+  });
+}
+
+$("runBtn").onclick = async () => {
+  $("runMsg").className = "msg"; $("runMsg").textContent = "Läuft…";
+  try {
+    const r = await api("/api/backup/run", { method: "POST" });
+    $("runMsg").className = "msg " + (r.offsite ? "ok" : "warn");
+    $("runMsg").textContent = r.offsite ? "✓ Snapshot erstellt und nach GitHub gesichert." : "✓ Snapshot erstellt. GitHub: " + r.message;
+  } catch (e) { $("runMsg").className = "msg err"; $("runMsg").textContent = e.message; }
+  loadStatus();
+};
+
+$("restoreSource").onchange = () => { $("fileRow").style.display = $("restoreSource").value === "file" ? "" : "none"; };
+
+$("restoreBtn").onclick = async () => {
+  const src = $("restoreSource").value, mode = $("restoreMode").value;
+  const msg = $("restoreMsg");
+  try {
+    const body = { mode };
+    if (src === "file") {
+      const f = $("restoreFile").files[0];
+      if (!f) { msg.className = "msg err"; msg.textContent = "Bitte zuerst eine Sicherungsdatei wählen."; return; }
+      body.snapshot = JSON.parse(await f.text());
+    } else body.snapshotId = src;
+    const label = mode === "replace" ? "ERSETZEN (Songs, die nicht in der Sicherung sind, kommen in den Papierkorb)" : "zusammenführen";
+    if (!confirm(`Sicherung wirklich ${label}?\nDer aktuelle Stand wird vorher automatisch gesichert.`)) return;
+    msg.className = "msg"; msg.textContent = "Stelle wieder her…";
+    const r = await api("/api/backup/restore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    msg.className = "msg ok"; msg.textContent = `✓ ${r.songs} Songs wiederhergestellt. Öffne danach die App neu.`;
+    loadStatus(); loadSongs(); loadTrash();
+  } catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+};
+
+$("songSelect").onchange = loadVersions;
+loadStatus(); loadSongs(); loadTrash();
+</script>
+</body>
+</html>
