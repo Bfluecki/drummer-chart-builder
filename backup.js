@@ -12,8 +12,11 @@ const KEEP_SNAPSHOTS  = 14;   // tägliche Snapshots in der DB
 const TRASH_DAYS      = 30;   // Papierkorb
 const SNAPSHOT_EVERY  = 20 * 60 * 60 * 1000; // spätestens alle 20 h
 
-const GH_REPO   = (process.env.BACKUP_GITHUB_REPO || "").trim();     // "owner/repo"
-const GH_TOKEN  = (process.env.BACKUP_GITHUB_TOKEN || "").trim();
+// Leerzeichen, Anführungszeichen und eine versehentlich mitkopierte URL entfernen
+const clean     = v => String(v || "").trim().replace(/^["']|["']$/g, "").trim();
+const GH_REPO   = clean(process.env.BACKUP_GITHUB_REPO)
+                    .replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/\/+$/, ""); // "owner/repo"
+const GH_TOKEN  = clean(process.env.BACKUP_GITHUB_TOKEN);
 const GH_BRANCH = (process.env.BACKUP_GITHUB_BRANCH || "").trim();   // leer = Standard-Branch
 const APP_REPO  = "bfluecki/drummer-chart-builder";                  // öffentlich → nie dorthin
 const GH_API    = process.env.BACKUP_GITHUB_API || "https://api.github.com"; // nur für Tests überschreiben
@@ -118,6 +121,28 @@ function createBackup(pool) {
     return r;
   }
 
+  // Genauere Ursache, wenn das Repo nicht erreichbar ist
+  async function diagnose(status) {
+    const tokInfo = `Token: ${GH_TOKEN.slice(0, 11)}… (${GH_TOKEN.length} Zeichen)`;
+    if (!GH_TOKEN.startsWith("github_pat_") && !GH_TOKEN.startsWith("ghp_")) {
+      return `Token sieht nicht wie ein GitHub-Token aus (${tokInfo}). Er muss mit github_pat_ beginnen.`;
+    }
+    try {
+      const r = await fetch(`${GH_API}/user`, { headers: {
+        Authorization: `Bearer ${GH_TOKEN}`, Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "drum-chart-builder-backup" } });
+      if (r.status === 401) return `Token ungültig oder unvollständig kopiert (${tokInfo}). Neu kopieren bzw. neu erstellen.`;
+      if (r.ok) {
+        const login = (await r.json()).login;
+        return `Token ist gültig (Konto ${login}), sieht das Repo «${GH_REPO}» aber nicht (GitHub ${status}). ` +
+               `Entweder ist beim Token unter «Repository access» das Repo nicht ausgewählt, ` +
+               `oder der Name in BACKUP_GITHUB_REPO stimmt nicht exakt` +
+               (login && login.toLowerCase() !== GH_REPO.split("/")[0].toLowerCase() ? ` (dein Konto heisst ${login})` : "") + ".";
+      }
+    } catch {}
+    return `Backup-Repo «${GH_REPO}» nicht erreichbar (GitHub ${status}). ${tokInfo}. Token und Repo-Name prüfen.`;
+  }
+
   async function ghPutFile(filePath, text, message) {
     const ref = GH_BRANCH ? `?ref=${encodeURIComponent(GH_BRANCH)}` : "";
     let sha;
@@ -136,7 +161,7 @@ function createBackup(pool) {
     if (!cfg.enabled) throw new Error(cfg.reason);
     // Sicherheit: nur in ein privates Repo schreiben
     const info = await gh("");
-    if (!info.ok) throw new Error(`Backup-Repo nicht erreichbar (GitHub ${info.status}). Token und Repo-Name prüfen.`);
+    if (!info.ok) throw new Error(await diagnose(info.status));
     const repo = await info.json();
     if (!repo.private) throw new Error("Backup-Repo ist öffentlich – aus Datenschutzgründen abgebrochen. Bitte auf «Private» stellen.");
 
