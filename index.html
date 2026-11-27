@@ -6152,40 +6152,65 @@ async function extractPdfText(file) {
   return pages.join("\n");
 }
 
-// Ist derselbe Song schon geladen? Dann nur Akkorde übernehmen (Drum Line bleibt).
+// Ist derselbe Song schon geladen? Dann Akkorde (und bei Bedarf die Form) übernehmen,
+// ohne die Drum Lines zu verlieren.
 // Rückgabe: true = erledigt (übernommen oder abgebrochen), false = normal importieren
 function maybeMergeChordsOnly(imported) {
   const norm = t => String(t || "").trim().toLowerCase();
   if (!imported.title || !song.sections?.length || norm(song.title) !== norm(imported.title)) return false;
-  const ok = confirm(`«${song.title}» ist bereits geladen.\n\n` +
-    `OK = Nur Akkorde, Wiederholungen und Volten übernehmen – deine Drum Line bleibt unverändert.\n` +
-    `Abbrechen = nichts ändern (für einen kompletten Neu-Import zuerst «Neu» wählen).`);
+
+  const formOf = secs => secs.map(x => `${normalizeFormName(x.name || "")}·${parseBars(x.bars || "1")}`).join(" ");
+  const label  = secs => secs.map(x => normalizeFormName(x.name || "?")).join(" ") +
+    ` (${secs.reduce((n, x) => n + parseBars(x.bars || "1"), 0)} Takte)`;
+  const sameForm = formOf(song.sections) === formOf(imported.sections || []);
+
+  if (sameForm) {
+    const ok = confirm(`«${song.title}» ist bereits geladen.\n\n` +
+      `OK = Akkorde, Wiederholungen und Volten übernehmen – deine Drum Line bleibt unverändert.\n` +
+      `Abbrechen = nichts ändern.`);
+    if (!ok) { status("Import abgebrochen."); return true; }
+    song.sections.forEach((sec, i) => {
+      sec.chords   = [...(imported.sections[i].chords || [])];
+      sec.barMarks = [...(imported.sections[i].barMarks || [])];
+    });
+    renderSections(); renderPreview(); saveLocal();
+    status(`✓ Akkorde übernommen · ${label(song.sections)}`);
+    return true;
+  }
+
+  const ok = confirm(`«${song.title}» ist bereits geladen, aber die Form ist anders:\n\n` +
+    `Bisher:  ${label(song.sections)}\n` +
+    `Import:  ${label(imported.sections)}\n\n` +
+    `OK = neue Form und Akkorde übernehmen. Deine Drum Lines werden pro Teil mitgenommen ` +
+    `(gleicher Name, z.B. A → alle A-Teile).\n` +
+    `Abbrechen = nichts ändern.`);
   if (!ok) { status("Import abgebrochen."); return true; }
 
-  const flatChords = [], flatMarks = [];
-  (imported.sections || []).forEach(sec => {
-    const n = parseBars(sec.bars || "1");
-    for (let i = 0; i < n; i++) {
-      flatChords.push((sec.chords || [])[i] || "");
-      flatMarks.push((sec.barMarks || [])[i] || null);
-    }
-  });
-  let pos = 0;
+  // Bisherige Teile nach Namen sammeln: n-tes A neu ← n-tes A alt (sonst erstes A alt)
+  const oldByName = {};
   song.sections.forEach(sec => {
-    const n = parseBars(sec.bars || "1");
-    sec.chords   = flatChords.slice(pos, pos + n);
-    sec.barMarks = flatMarks.slice(pos, pos + n);
-    // "%" am Anfang einer Section durch den tatsächlichen Akkord ersetzen
-    if (sec.chords[0] === "%") {
-      for (let j = pos - 1; j >= 0; j--) if (flatChords[j] && flatChords[j] !== "%") { sec.chords[0] = flatChords[j]; break; }
+    const k = normalizeFormName(sec.name || "");
+    (oldByName[k] = oldByName[k] || []).push(sec);
+  });
+  const used = {};
+  const KEEP_FROM_NEW = ["id", "name", "bars", "chords", "barMarks", "timeSignature"];
+  song.sections = imported.sections.map(ns => {
+    const k = normalizeFormName(ns.name || "");
+    const pool = oldByName[k] || [];
+    const idx = used[k] || 0; used[k] = idx + 1;
+    const old = pool[idx] || pool[0];
+    const sec = { ...ns, id: uid(), chords: [...(ns.chords || [])], barMarks: [...(ns.barMarks || [])] };
+    if (old) {
+      const copy = JSON.parse(JSON.stringify(old));
+      Object.keys(copy).forEach(key => { if (!KEEP_FROM_NEW.includes(key)) sec[key] = copy[key]; });
+      sec.repeat = 1; // Wiederholungen sind jetzt ausgeschrieben
+      sec.grooveRef = "";
     }
-    pos += n;
+    ensurePatternLength(sec, true);
+    return sec;
   });
   renderSections(); renderPreview(); saveLocal();
-  const total = flatChords.length;
-  status(total === pos
-    ? `✓ Akkorde übernommen (${total} Takte)`
-    : `Akkorde übernommen – Achtung: Import hat ${total} Takte, dein Song ${pos}. Bitte prüfen.`);
+  status(`✓ Neue Form übernommen: ${label(song.sections)}`);
   return true;
 }
 
