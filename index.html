@@ -1614,14 +1614,17 @@
     #notationSheet .ns-notation svg { display:block; }
     /* A4 page: all notation SVGs must fit within the page width */
     .a4-page svg { max-width:100% !important; }
+    /* Notation wird als Ganzes skaliert (fitSheetNotation), nicht pro SVG */
+    .a4-page .ns-notation svg, .a4-page .ls-notation svg { max-width:none !important; }
+    .a4-page .ns-notation, .a4-page .ls-notation { overflow:visible !important; }
+    .a4-page .a4-body, .a4-page .a4-right, #notationSheet, #layoutSheet, .ns-section, .ls-row { min-width:0; max-width:100%; }
 
     /* ── Chart Layout View ── */
     #layoutSheet { }
     .ls-row {
-      display:flex;align-items:stretch;border-bottom:1.5px solid var(--line);
-      min-height:56px;break-inside:avoid;page-break-inside:avoid;
+      position:relative;break-inside:avoid;page-break-inside:avoid;margin-bottom:2px;
     }
-    .ls-row:first-child { border-top:1.5px solid var(--line); }
+    .ls-row .ls-repnum { position:absolute;right:0;top:4px;font-size:8px;color:var(--ink3);font-family:'DM Mono',monospace; }
     .ls-label {
       display:flex;flex-direction:column;justify-content:center;align-items:center;
       min-width:52px;max-width:52px;padding:4px 3px;border-right:1.5px solid var(--line);
@@ -1635,7 +1638,7 @@
     }
     .ls-meta-name { font-family:'Syne',sans-serif;font-weight:800;font-size:9pt;line-height:1.1; }
     .ls-meta-info { font-size:7.5px;color:var(--ink3);margin-top:2px;line-height:1.3; }
-    .ls-notation { flex:1;overflow-x:auto;display:flex;align-items:center;padding:2px 4px; }
+    .ls-notation { width:100%;display:block;padding:0; }
     .ls-notation svg { display:block; }
     .ls-section-sep {
       display:flex;align-items:center;gap:6px;padding:5px 0 2px;
@@ -2651,8 +2654,7 @@
 
     <!-- ── PREVIEW SUB-TABS (oben, immer sichtbar) ── -->
     <div class="no-print" style="display:flex;justify-content:center;gap:8px;padding:12px 0 4px;background:var(--bg);">
-      <button class="prev-subtab active" id="prevTabGrid" type="button">⊞ Grid</button>
-      <button class="prev-subtab" id="prevTabNotation" type="button">𝅘𝅥 Notation</button>
+      <button class="prev-subtab active" id="prevTabNotation" type="button">𝅘𝅥 Notation</button>
       <button class="prev-subtab" id="prevTabLayout" type="button">📋 Chart</button>
     </div>
 
@@ -2692,20 +2694,18 @@
         <div class="a4-body" style="grid-template-columns:1fr;">
 
           <!-- Groove Grid Ablauf full width -->
-          <div class="a4-right" style="width:100%;" id="prevGridView">
+          <div class="a4-right" style="width:100%;display:none;" id="prevGridView">
             <div class="a4-col-title">Ablauf · Groove Grid</div>
             <div id="flowSheet"></div>
           </div>
 
           <!-- Notation Ablauf full width -->
-          <div class="a4-right" style="width:100%;display:none;" id="prevNotationView">
-            <div class="a4-col-title">Ablauf · Notation</div>
+          <div class="a4-right" style="width:100%;" id="prevNotationView">
             <div id="notationSheet"></div>
           </div>
 
           <!-- Chart Layout full width -->
           <div class="a4-right" style="width:100%;display:none;" id="prevLayoutView">
-            <div class="a4-col-title">Ablauf · Chart Layout</div>
             <div id="layoutSheet"></div>
           </div>
 
@@ -5703,6 +5703,7 @@ function renderPreview() {
   document.getElementById("pTempo").textContent       = song.tempo ? `${song.tempo} BPM` : "— BPM";
   document.getElementById("pCountIn").textContent     = song.countIn || "—";
   document.getElementById("pKeyCue").textContent = song.keyCue ? "Tool: " + song.keyCue : "";
+  document.getElementById("pKeyCue").style.display = song.keyCue ? "" : "none";
   const notesEl = document.getElementById("pNotes");
   if (song.notes) {
     notesEl.textContent = song.notes;
@@ -5834,7 +5835,6 @@ function renderNotationSheet() {
 
     return `<div class="ns-section">
       <div class="ns-head">
-        <span class="form-badge ${formClass}" style="font-size:9pt;">${escapeHtml(formName)}</span>
         <span style="font-family:'Syne',sans-serif;font-weight:800;font-size:11pt;">${escapeHtml(section.name||"Section")}</span>
         <span style="font-size:9px;color:var(--ink3);">${bars} Takt${bars!==1?"e":""} · ${ts}</span>
         ${section.formNotes ? `<span style="font-size:9px;color:var(--ink3);font-style:italic;">· ${escapeHtml(section.formNotes)}</span>` : ""}
@@ -5843,6 +5843,7 @@ function renderNotationSheet() {
       <div class="ns-notation">${notesSvg}</div>
     </div>`;
   }).join("");
+  if (document.getElementById("prevNotationView")?.style.display !== "none") fitSheetNotation();
 }
 
 // ── CHART LAYOUT SHEET (3. Preview-Ansicht) ──────────
@@ -5875,7 +5876,8 @@ function renderLayoutSheet() {
     // Section separator on first occurrence
     if (s.id !== lastSectionId) {
       lastSectionId = s.id;
-      html += `<div class="ls-section-sep">${escapeHtml(s.name || "Section")} &nbsp;${bars} Takt${bars!==1?"e":""} · ${ts}${metaParts ? " · "+escapeHtml(metaParts) : ""}</div>`;
+      const lead = s.ablaufInstrument ? " · 🎤 " + escapeHtml(s.ablaufInstrument) : "";
+      html += `<div class="ls-section-sep">${escapeHtml(s.name || "Section")} &nbsp;${bars} Takte · ${ts}${metaParts ? " · "+escapeHtml(metaParts) : ""}${lead}</div>`;
     }
 
     // Render notation SVG compact
@@ -5884,19 +5886,13 @@ function renderLayoutSheet() {
     const repLabel = count > 1 ? `<span class="ls-repnum">${r+1}/${count}</span>` : "";
 
     html += `<div class="ls-row">
-      <div class="ls-label">
-        <span class="form-badge ${formClass}">${escapeHtml(formName)}</span>
-        ${repLabel}
-      </div>
-      <div class="ls-meta">
-        <div class="ls-meta-name">${escapeHtml(s.name || "Section")}</div>
-        <div class="ls-meta-info">${bars}T · ${ts}${s.ablaufInstrument ? `<br>🎤 ${escapeHtml(s.ablaufInstrument)}` : ""}</div>
-      </div>
+      ${count > 1 ? `<div class="ls-repnum">${r+1}/${count}</div>` : ""}
       <div class="ls-notation">${notesSvg}</div>
     </div>`;
   });
 
   host.innerHTML = html || `<p style="color:var(--ink3);font-size:11px;">Keine Sections vorhanden.</p>`;
+  fitSheetNotation();
 }
 
 // ── PREVIEW SUB-TAB SWITCHING ────────────────────────
@@ -5904,15 +5900,45 @@ function _switchPrevTab(tab) {
   const gv = document.getElementById("prevGridView");
   const nv = document.getElementById("prevNotationView");
   const lv = document.getElementById("prevLayoutView");
-  if (gv) gv.style.display = tab === "grid" ? "" : "none";
+  if (gv) gv.style.display = "none"; // Grid-Ansicht wird nicht mehr verwendet
   if (nv) nv.style.display = tab === "notation" ? "" : "none";
   if (lv) lv.style.display = tab === "layout" ? "" : "none";
-  document.getElementById("prevTabGrid")?.classList.toggle("active", tab === "grid");
   document.getElementById("prevTabNotation")?.classList.toggle("active", tab === "notation");
   document.getElementById("prevTabLayout")?.classList.toggle("active", tab === "layout");
   if (tab === "layout") renderLayoutSheet();
+  fitSheetNotation();
 }
-document.getElementById("prevTabGrid")?.addEventListener("click", () => _switchPrevTab("grid"));
+
+// Notation auf Seitenbreite skalieren (Akkordzeile + Drum Line zusammen, damit sie fluchten)
+function fitSheetNotation() {
+  requestAnimationFrame(() => {
+    document.querySelectorAll("#a4Page .ns-notation, #a4Page .ls-notation").forEach(el => {
+      el.style.zoom = "";
+      const inner = el.firstElementChild;
+      if (!inner || !el.clientWidth) return;
+      // verfügbare Breite = Breite der Seite (Elternelement), benötigte = breiteste Zeile
+      const avail = el.parentElement.clientWidth;
+      let need = 0;
+      inner.querySelectorAll(":scope > svg, :scope > .ch-row, :scope > div > svg").forEach(x => {
+        const w = x.tagName.toLowerCase() === "svg" ? Number(x.getAttribute("width")) || x.getBoundingClientRect().width
+                                                    : x.scrollWidth;
+        need = Math.max(need, w);
+      });
+      if (avail && need > avail) el.style.zoom = (avail / need).toFixed(4);
+    });
+  });
+}
+window.addEventListener("resize", () => { clearTimeout(window._fitT); window._fitT = setTimeout(fitSheetNotation, 150); });
+window.addEventListener("beforeprint", fitSheetNotation);
+// Neu skalieren, sobald die Vorschau sichtbar wird oder ihre Breite ändert
+if (window.ResizeObserver) {
+  let _lastW = 0;
+  new ResizeObserver(entries => {
+    const w = Math.round(entries[0].contentRect.width);
+    if (w && w !== _lastW) { _lastW = w; fitSheetNotation(); }
+  }).observe(document.getElementById("a4Page"));
+}
+document.getElementById("tabPreview")?.addEventListener("click", () => setTimeout(fitSheetNotation, 50));
 document.getElementById("prevTabNotation")?.addEventListener("click", () => _switchPrevTab("notation"));
 document.getElementById("prevTabLayout")?.addEventListener("click", () => _switchPrevTab("layout"));
 
