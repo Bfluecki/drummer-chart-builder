@@ -2587,7 +2587,11 @@
     <div class="panel">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
         <div class="panel-title" style="margin:0;">🥁 Groove-Presets</div>
-        <button id="addGrooveBtn" class="btn btn-dark btn-sm" type="button">+ Neues Preset</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="grooveExportBtn" class="btn btn-outline btn-sm" type="button" title="Meine Presets als Datei sichern">⬇ Exportieren</button>
+          <label class="btn btn-outline btn-sm" style="cursor:pointer;" title="Presets aus Datei übernehmen">⬆ Importieren<input id="grooveImportInput" type="file" accept=".json" style="display:none;"></label>
+          <button id="addGrooveBtn" class="btn btn-dark btn-sm" type="button">+ Neues Preset</button>
+        </div>
       </div>
       <p style="font-size:12px;color:var(--ink3);margin-bottom:16px;">
         Erstelle eigene Groove-Vorlagen. ● = Schlag gesetzt, leer = kein Schlag. Klicke oder ziehe über die Zellen. Die Presets stehen dann im Section-Editor unter "Preset laden" zur Verfügung.
@@ -3225,6 +3229,71 @@ function loadGrooveTemplates() {
 
 function saveGrooveTemplates(templates) {
   store.setItem(GROOVE_STORAGE_KEY, JSON.stringify(templates));
+  groovePushToServer();
+}
+
+// ── Groove-Presets mit dem Server synchronisieren (Railway) ──────────
+let _groovePushTimer = null;
+function groovePushToServer() {
+  if (!window.DCB_SERVER) return;
+  clearTimeout(_groovePushTimer);
+  _groovePushTimer = setTimeout(() => {
+    serverApi("/grooves", "PUT", drumGrooveTemplates)
+      .catch(() => status("Grooves konnten nicht auf den Server gespeichert werden."));
+  }, 800);
+}
+
+// Beim Start: Server-Presets laden. Auf einem Gerät zum ersten Mal: lokale und Server-Presets
+// zusammenführen (nach Name), danach ist der Server massgebend.
+async function groovePullFromServer() {
+  if (!window.DCB_SERVER) return;
+  try {
+    const remote = await serverApi("/grooves");
+    const firstSync = !store.getItem("dcb_grooves_synced");
+    let merged;
+    if (Array.isArray(remote) && remote.length) {
+      merged = remote;
+      if (firstSync) {
+        const names = new Set(remote.map(t => t.name.toLowerCase()));
+        drumGrooveTemplates.forEach(t => { if (!names.has(t.name.toLowerCase())) merged.push(t); });
+      }
+    } else {
+      merged = drumGrooveTemplates; // Server noch leer → lokale Presets hochladen
+    }
+    drumGrooveTemplates = merged;
+    store.setItem(GROOVE_STORAGE_KEY, JSON.stringify(drumGrooveTemplates));
+    store.setItem("dcb_grooves_synced", "1");
+    if (firstSync || !remote || !remote.length || merged.length !== remote.length) groovePushToServer();
+    updatePresetDropdowns();
+    if (typeof renderGrooveEditor === "function") renderGrooveEditor();
+  } catch (e) { /* offline → lokal weiterarbeiten */ }
+}
+
+// ── Export / Import der eigenen Presets (z.B. aus der alten Version übertragen) ──
+function grooveExport() {
+  const blob = new Blob([JSON.stringify(drumGrooveTemplates, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "DrumChartBuilder_Grooves.json";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  status(`${drumGrooveTemplates.length} Groove-Presets exportiert.`);
+}
+async function grooveImport(file) {
+  try {
+    const list = JSON.parse(await file.text());
+    if (!Array.isArray(list)) throw new Error("kein Preset-Export");
+    let added = 0, updated = 0;
+    list.forEach(t => {
+      if (!t || !t.name || !t.pattern) return;
+      const i = drumGrooveTemplates.findIndex(x => x.name.toLowerCase() === t.name.toLowerCase());
+      if (i >= 0) { drumGrooveTemplates[i] = t; updated++; } else { drumGrooveTemplates.push(t); added++; }
+    });
+    saveGrooveTemplates(drumGrooveTemplates);
+    updatePresetDropdowns();
+    if (typeof renderGrooveEditor === "function") renderGrooveEditor();
+    status(`Grooves importiert: ${added} neu, ${updated} aktualisiert.`);
+  } catch (e) { status("Groove-Import fehlgeschlagen: " + e.message); }
 }
 
 let drumGrooveTemplates = loadGrooveTemplates();
@@ -5184,8 +5253,7 @@ function renderSections() {
           <div class="grid-controls">
             ${section.grooveRef ? "" : `
             <select data-preset="${section.id}" class="btn btn-outline btn-sm" style="padding:6px 10px;width:auto;">
-              <option value="">Preset laden…</option>
-              ${drumGrooveTemplates.map(t=>`<option value="${t.name}">${escapeHtml(t.name)}</option>`).join("")}
+              ${presetOptionsHTML("")}
             </select>
             <button data-clear="${section.id}" class="btn btn-outline btn-sm" type="button">Reset</button>`}
           </div>
@@ -5298,7 +5366,13 @@ function renderSections() {
     sel.addEventListener("change", e => {
       try {
       if (!e.target.value) return;
-      const presetName = e.target.value;
+      let presetName = e.target.value;
+      if (presetName.startsWith("lib:")) {
+        const libTpl = GROOVE_LIBRARY.find(t => t.id === presetName.slice(4));
+        if (!libTpl) return;
+        glAddToPresets(libTpl);   // landet in «Meine Presets» (und auf dem Server)
+        presetName = libTpl.name;
+      }
       const s = song.sections.find(x => x.id === e.target.dataset.preset);
       if (!s) return;
       s.groovePattern = presetName;
@@ -8292,6 +8366,10 @@ document.getElementById("ghSaveSettings").addEventListener("click", async () => 
   await ghPullSongs();
 });
 document.getElementById("ghPush").addEventListener("click", () => ghPushSong().catch(() => {}));
+document.getElementById("grooveExportBtn")?.addEventListener("click", grooveExport);
+document.getElementById("grooveImportInput")?.addEventListener("change", e => {
+  const f = e.target.files?.[0]; if (f) grooveImport(f); e.target.value = "";
+});
 document.getElementById("ghPull").addEventListener("click", () => ghPullSongs());
 document.getElementById("icloudExportAll").addEventListener("click", icloudExportAll);
 document.getElementById("icloudExportCurrent").addEventListener("click", icloudExportCurrent);
@@ -9652,10 +9730,24 @@ function renderGrooveEditor() {
 
 function updatePresetDropdowns() {
   document.querySelectorAll("[data-preset]").forEach(function(sel) {
-    var cur=sel.value;
-    sel.innerHTML='<option value="">Preset laden…</option>'
-      +drumGrooveTemplates.map(function(t){return '<option value="'+escapeHtml(t.name)+'"'+(cur===t.name?' selected':'')+'>'+escapeHtml(t.name)+'</option>';}).join("");
+    var cur = sel.value;
+    sel.innerHTML = presetOptionsHTML(cur);
   });
+}
+
+// Optionen: zuerst «Meine Presets» (Grooves-Bereich), dann die Bibliothek (noch nicht übernommen)
+function presetOptionsHTML(cur) {
+  const opt = (v, label) => `<option value="${escapeHtml(v)}"${cur === v ? " selected" : ""}>${escapeHtml(label)}</option>`;
+  let html = `<option value="">Preset laden…</option>`;
+  html += `<optgroup label="🎛️ Meine Presets">` + drumGrooveTemplates.map(t => opt(t.name, t.name)).join("") + `</optgroup>`;
+  const lib = (typeof GROOVE_LIBRARY !== "undefined" ? GROOVE_LIBRARY : []).filter(t => !getGrooveTemplate(t.name));
+  const byStyle = {};
+  lib.forEach(t => { (byStyle[t.style || "Weitere"] = byStyle[t.style || "Weitere"] || []).push(t); });
+  Object.keys(byStyle).forEach(st => {
+    html += `<optgroup label="📚 Bibliothek · ${escapeHtml(st)}">` +
+      byStyle[st].map(t => opt("lib:" + t.id, t.name)).join("") + `</optgroup>`;
+  });
+  return html;
 }
 
 // ── PDF / Bild Referenz-Panel ─────────────────────────────────────
@@ -9927,6 +10019,7 @@ renderFormBuilder();
   status(DCB_SERVER ? "🔄 Sync mit Server…" : "🔄 Sync mit GitHub…");
   try {
     await ghPullSongs();
+    await groovePullFromServer();
     syncUpdatePill();
     // Process any queued songs that couldn't push before
     await syncProcessQueue();

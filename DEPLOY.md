@@ -40,6 +40,7 @@ Alle Routen erfordern Login.
 - `PUT /api/songs/:name` – Song speichern (`{ name, savedAt, data }`)
 - `DELETE /api/songs/:name` – Song löschen
 - `GET /api/setlists` / `PUT /api/setlists` – alle Setlisten als Objekt
+- `GET /api/grooves` / `PUT /api/grooves` – eigene Groove-Presets (Liste)
 - `GET /health` – Healthcheck (ohne Login)
 
 ## Lokal starten

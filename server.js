@@ -326,6 +326,26 @@ app.put("/api/setlists", async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// ── API: Groove-Presets ────────────────────────────────────────────────
+app.get("/api/grooves", async (req, res, next) => {
+  try {
+    const { rows } = await pool.query("SELECT value FROM kv WHERE key = 'grooves'");
+    res.json(rows[0]?.value ?? []);
+  } catch (e) { next(e); }
+});
+
+app.put("/api/grooves", async (req, res, next) => {
+  try {
+    if (!Array.isArray(req.body)) return res.status(400).json({ error: "Ungültig" });
+    await pool.query(
+      `INSERT INTO kv (key, value, updated_at) VALUES ('grooves', $1, now())
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+      [JSON.stringify(req.body)]
+    );
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
 // ── Passkeys verwalten (nur angemeldet) ────────────────────────────────
 app.get("/passkeys", (req, res) => res.sendFile(path.join(ROOT, "public", "passkeys.html")));
 
