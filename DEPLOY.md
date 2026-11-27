@@ -1,0 +1,43 @@
+# Drum Chart Builder auf Railway
+
+Die App läuft als Node/Express-Server mit Postgres-Datenbank. Das Frontend ist weiterhin die `index.html` (PWA, funktioniert offline). Songs und Setlisten werden statt auf GitHub in der Datenbank gespeichert.
+
+## Aufbau
+
+| Datei | Zweck |
+|---|---|
+| `server.js` | Backend: Login, API für Songs/Setlisten, liefert die App aus |
+| `public/login.html` | Login-Seite |
+| `index.html` | App. Erkennt über `window.DCB_SERVER`, dass sie mit dem Server synct |
+| `sw.js` | Service Worker (API und Login werden nie gecacht) |
+| `railway.json` | Start-Befehl und Healthcheck für Railway |
+
+Beim ersten Start werden die Songs aus `songs/` und `setlists.json` einmalig in die Datenbank importiert.
+
+Die GitHub-Pages-Version funktioniert unverändert weiter.
+
+## Umgebungsvariablen
+
+| Variable | Wert |
+|---|---|
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (Referenz auf die Railway-Datenbank) |
+| `APP_PASSWORD` | Dein Login-Passwort |
+| `SESSION_SECRET` | Langer Zufallsstring (signiert das Login-Cookie, 1 Jahr gültig) |
+
+## API
+
+Alle Routen erfordern Login.
+
+- `GET /api/songs` – alle Songs
+- `PUT /api/songs/:name` – Song speichern (`{ name, savedAt, data }`)
+- `DELETE /api/songs/:name` – Song löschen
+- `GET /api/setlists` / `PUT /api/setlists` – alle Setlisten als Objekt
+- `GET /health` – Healthcheck (ohne Login)
+
+## Lokal starten
+
+```bash
+npm install
+DATABASE_URL=postgres://user:pass@localhost/dcb APP_PASSWORD=test npm start
+# → http://localhost:3000
+```

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0f1117" />
+  <title>Drum Chart Builder · Login</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      background: #0f1117; color: #f4f4f5;
+      font-family: -apple-system, BlinkMacSystemFont, "DM Sans", "Segoe UI", sans-serif;
+    }
+    form {
+      width: min(360px, 90vw); background: #1a1d27; border: 1px solid #2a2e3b;
+      border-radius: 16px; padding: 32px 28px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .logo { font-size: 44px; text-align: center; }
+    h1 { margin: 0; font-size: 20px; text-align: center; font-weight: 700; }
+    input {
+      font-size: 16px; padding: 12px 14px; border-radius: 10px; border: 1px solid #3a3f4f;
+      background: #0f1117; color: #f4f4f5;
+    }
+    input:focus { outline: 2px solid #f97316; border-color: transparent; }
+    button {
+      font-size: 16px; font-weight: 700; padding: 12px; border: 0; border-radius: 10px;
+      background: #f97316; color: #fff; cursor: pointer;
+    }
+    .error { color: #f87171; font-size: 14px; text-align: center; min-height: 1em; margin: 0; }
+  </style>
+</head>
+<body>
+  <form method="post" action="/login">
+    <div class="logo">🥁</div>
+    <h1>Drum Chart Builder</h1>
+    <input type="password" name="password" placeholder="Passwort" autocomplete="current-password" autofocus required />
+    <button type="submit">Anmelden</button>
+    <p class="error">{{ERROR}}</p>
+  </form>
+</body>
+</html>

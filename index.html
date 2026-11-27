@@ -2759,7 +2759,7 @@
     </div>
 
     <!-- Footer -->
-    <div style="padding:8px 24px;border-top:1px solid var(--line);font-size:10px;color:var(--ink3);">
+    <div id="storageFooter" style="padding:8px 24px;border-top:1px solid var(--line);font-size:10px;color:var(--ink3);">
       Songs lokal + GitHub gespeichert · bfluecki.github.io/drummer-chart-builder
     </div>
   </div>
@@ -6363,6 +6363,10 @@ function libraryDeleteSong(name) {
   librarySave(songs);
   libraryRenderList();
   syncUpdatePill();
+  if (typeof DCB_SERVER !== "undefined" && DCB_SERVER) {
+    serverApi("/songs/" + encodeURIComponent(name), "DELETE")
+      .catch(() => status("Löschen auf Server fehlgeschlagen — Song kommt beim nächsten Sync evtl. zurück."));
+  }
 }
 
 function libraryDuplicateSong(name) {
@@ -7553,7 +7557,23 @@ async function icloudImportFiles(e) {
 // ── GITHUB API SYNC ──────────────────────────────────
 const GH_SETTINGS_KEY = "dcb_github_settings";
 
+// Server-Modus (Railway): index.html wird vom eigenen Backend ausgeliefert
+const DCB_SERVER = !!window.DCB_SERVER;
+
+async function serverApi(path, method = "GET", body = null) {
+  const opts = { method, credentials: "same-origin", headers: {} };
+  if (body !== null) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+  const resp = await fetch("/api" + path, opts);
+  if (resp.status === 401) { location.href = "/login"; throw new Error("Nicht angemeldet"); }
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(err.error || resp.statusText);
+  }
+  return resp.json();
+}
+
 function ghLoadSettings() {
+  if (DCB_SERVER) return { repo: "server", token: "server" };
   try { return JSON.parse(store.getItem(GH_SETTINGS_KEY) || "{}"); } 
   catch { return {}; }
 }
@@ -7573,6 +7593,21 @@ function ghUpdateStatus(msg, ok = null) {
 }
 
 function ghInitUI() {
+  if (DCB_SERVER) {
+    const bar = document.getElementById("ghSetupBar");
+    const panel = document.getElementById("ghSetupPanel");
+    if (bar) bar.style.display = "none";
+    if (panel) panel.style.display = "none";
+    const push = document.getElementById("ghPush");
+    const pull = document.getElementById("ghPull");
+    if (push) push.textContent = "⬆ Song in Cloud speichern";
+    if (pull) pull.textContent = "⬇ Songs aus Cloud laden";
+    if (push && push.previousElementSibling) push.previousElementSibling.textContent = "☁️";
+    const footer = document.getElementById("storageFooter");
+    if (footer) footer.textContent = "Songs lokal + auf deinem Server (Railway) gespeichert";
+    ghUpdateStatus("Verbunden mit Server", true);
+    return;
+  }
   const s = ghLoadSettings();
   const repoEl  = document.getElementById("ghRepo");
   const tokenEl = document.getElementById("ghToken");
@@ -7633,6 +7668,16 @@ async function ghPushSong(overrideName) {
       .replace(/\s+/g, "-").toLowerCase() + ".json";
 
     const libEntry   = { name: pushName, savedAt: new Date().toLocaleString("de-CH"), data: JSON.parse(JSON.stringify(pushData)) };
+
+    if (DCB_SERVER) {
+      ghUpdateStatus("Speichere auf Server…");
+      await serverApi("/songs/" + encodeURIComponent(pushName), "PUT", libEntry);
+      await serverApi("/setlists", "PUT", setlistsLoad());
+      ghUpdateStatus("✓ " + pushName + " gespeichert.", true);
+      if (!overrideName) status("Song + Setlisten auf Server gespeichert ✓");
+      return;
+    }
+
     const contentB64 = btoa(unescape(encodeURIComponent(JSON.stringify(libEntry, null, 2))));
 
     // Always fetch fresh SHA immediately before PUT
@@ -7677,31 +7722,39 @@ async function ghPushSong(overrideName) {
 }
 
 async function ghPullSongs() {
-  ghUpdateStatus("Lade Songs von GitHub…");
+  const srcLabel = DCB_SERVER ? "Server" : "GitHub";
+  ghUpdateStatus("Lade Songs von " + srcLabel + "…");
   try {
-    // List all files in songs/ folder
-    let files;
-    try {
-      files = await ghApiRequest("/contents/songs");
-    } catch {
-      ghUpdateStatus("Kein songs/ Ordner gefunden. Zuerst einen Song speichern.", false);
-      return;
+    // Remote-Einträge laden: vom eigenen Server oder aus dem GitHub-Ordner songs/
+    let remoteEntries = [];
+    if (DCB_SERVER) {
+      remoteEntries = await serverApi("/songs");
+    } else {
+      let files;
+      try {
+        files = await ghApiRequest("/contents/songs");
+      } catch {
+        ghUpdateStatus("Kein songs/ Ordner gefunden. Zuerst einen Song speichern.", false);
+        return;
+      }
+      if (!Array.isArray(files)) files = [];
+      for (const file of files) {
+        if (!file.name.endsWith(".json")) continue;
+        try { remoteEntries.push(await (await fetch(file.download_url)).json()); } catch {}
+      }
     }
 
-    if (!Array.isArray(files) || !files.length) {
-      ghUpdateStatus("Keine Songs auf GitHub gefunden.", false);
-      return;
+    if (!remoteEntries.length) {
+      ghUpdateStatus("Keine Songs auf " + srcLabel + " gefunden.", false);
+      if (!DCB_SERVER) return;
     }
 
     const songs = libraryLoad();
     let count = 0;
 
-    for (const file of files) {
-      if (!file.name.endsWith(".json")) continue;
+    for (const ghEntry of remoteEntries) {
       try {
-        const resp = await fetch(file.download_url);
-        const ghEntry = await resp.json();
-        if (!ghEntry.name || !ghEntry.data) continue;
+        if (!ghEntry || !ghEntry.name || !ghEntry.data) continue;
         const idx = songs.findIndex(s => s.name === ghEntry.name);
         if (idx >= 0) {
           const local = songs[idx];
@@ -7736,20 +7789,25 @@ async function ghPullSongs() {
 
     // Pull setlists
     try {
-      const slFile = await ghApiRequest("/contents/setlists.json");
-      const slText = decodeURIComponent(escape(atob(slFile.content.replace(/\n/g,""))));
-      const slAll  = JSON.parse(slText);
+      let slAll;
+      if (DCB_SERVER) {
+        slAll = await serverApi("/setlists");
+      } else {
+        const slFile = await ghApiRequest("/contents/setlists.json");
+        const slText = decodeURIComponent(escape(atob(slFile.content.replace(/\n/g,""))));
+        slAll  = JSON.parse(slText);
+      }
       if (typeof slAll === "object" && slAll !== null) {
         setlistsSave(slAll);
         // Refresh active setlist name if needed
         const names = Object.keys(slAll);
         if (!activeSetlistName && names.length) activeSetlistName = names[0];
       }
-      ghUpdateStatus(`✓ ${count} Song(s) + Setlisten von GitHub geladen.`, true);
-      status(count + " Songs + Setlisten von GitHub geladen ✓");
+      ghUpdateStatus(`✓ ${count} Song(s) + Setlisten von ${srcLabel} geladen.`, true);
+      status(count + " Songs + Setlisten von " + srcLabel + " geladen ✓");
     } catch {
-      ghUpdateStatus("✓ " + count + " Song(s) von GitHub geladen.", true);
-      status(count + " Songs von GitHub geladen ✓");
+      ghUpdateStatus("✓ " + count + " Song(s) von " + srcLabel + " geladen.", true);
+      status(count + " Songs von " + srcLabel + " geladen ✓");
     }
   } catch(err) {
     ghUpdateStatus("Fehler: " + err.message, false);
@@ -7772,8 +7830,8 @@ document.getElementById("ghSaveSettings").addEventListener("click", async () => 
   if (saveBtn) saveBtn.textContent = "💾 Speichern ☁";
   await ghPullSongs();
 });
-document.getElementById("ghPush").addEventListener("click", ghPushSong);
-document.getElementById("ghPull").addEventListener("click", ghPullSongs);
+document.getElementById("ghPush").addEventListener("click", () => ghPushSong().catch(() => {}));
+document.getElementById("ghPull").addEventListener("click", () => ghPullSongs());
 document.getElementById("icloudExportAll").addEventListener("click", icloudExportAll);
 document.getElementById("icloudExportCurrent").addEventListener("click", icloudExportCurrent);
 document.getElementById("icloudImportFile").addEventListener("change", icloudImportFiles);
@@ -9405,15 +9463,15 @@ renderFormBuilder();
   // Show GitHub icon on Save button
   const saveBtn = document.getElementById("saveBtn");
   if (saveBtn) saveBtn.textContent = "💾 Speichern ☁";
-  status("🔄 Sync mit GitHub…");
+  status(DCB_SERVER ? "🔄 Sync mit Server…" : "🔄 Sync mit GitHub…");
   try {
     await ghPullSongs();
     syncUpdatePill();
     // Process any queued songs that couldn't push before
     await syncProcessQueue();
-    status("✓ Sync mit GitHub abgeschlossen");
+    status(DCB_SERVER ? "✓ Sync mit Server abgeschlossen" : "✓ Sync mit GitHub abgeschlossen");
   } catch(e) {
-    status("GitHub Sync fehlgeschlagen — arbeite lokal weiter.");
+    status("Sync fehlgeschlagen — arbeite lokal weiter.");
   }
 })();
 

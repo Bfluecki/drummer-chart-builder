@@ -2,7 +2,7 @@
 // Offline-First: App Shell wird beim ersten Laden gecacht.
 // Danach funktioniert alles ohne Internet (ausser GitHub-Sync).
 
-const CACHE_VERSION = "dcb-v3";
+const CACHE_VERSION = "dcb-v4";
 const CACHE_APP     = CACHE_VERSION + "-app";
 const CACHE_FONTS   = CACHE_VERSION + "-fonts";
 const CACHE_LIBS    = CACHE_VERSION + "-libs";
@@ -59,6 +59,14 @@ self.addEventListener("fetch", event => {
 
   // GitHub API: nie cachen — immer live
   if (url.hostname === "api.github.com") return;
+
+  // Eigener Server (Railway): API, Login und Logout nie cachen
+  if (url.origin === self.location.origin &&
+      (url.pathname.startsWith("/api/") || url.pathname === "/login" ||
+       url.pathname === "/logout" || url.pathname === "/health")) return;
+
+  // Nur GET-Anfragen cachen
+  if (req.method !== "GET") return;
 
   // GitHub Pages / gleiche Origin: Cache-First mit Netzwerk-Fallback
   if (url.origin === self.location.origin) {
