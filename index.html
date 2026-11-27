@@ -4064,7 +4064,7 @@ function renderChordRow(section, rowStart, rowBars, barW, barGap, lPad, interact
     const mk   = marks[bar] || {};
     const isLastOfSection = bar === bars - 1;
     // Anzeige: "%" oder gleicher Akkord wie vorher → Wiederholungszeichen
-    const isRepeat = raw === "%" || (raw && prev && raw === prev && !raw.includes(" "));
+    const isRepeat = raw === "%" || (raw && prev && raw === prev && !raw.includes(" ") && !mk.voltaStart);
     let inner = "";
     if (isRepeat) inner = `<span class="ch-one ch-center">${BAR_REPEAT_SVG}</span>`;
     else if (raw) inner = raw.split(/\s+/).map(c => `<span class="ch-one">${chordSymbolHTML(c)}</span>`).join("");
@@ -6195,7 +6195,8 @@ async function importIRealFile(e) {
     let text="";
     if (file.name.toLowerCase().endsWith(".pdf")) text=await extractPdfText(file);
     else text=await file.text();
-    const imported=parseIRealLikeText(text);
+    const imported = isIRealAccessibleText(text) ? parseIRealAccessibleText(text) : parseIRealLikeText(text);
+    const chk = imported._barCheck; delete imported._barCheck;
     if (maybeMergeChordsOnly(imported)) return;
     song={...song,...imported,
       sections:(imported.sections||[]).map(s=>{
@@ -6207,7 +6208,10 @@ async function importIRealFile(e) {
       })
     };
     syncTopFields(); renderSections(); renderPreview();
-    status(`iReal geladen: ${file.name}`);
+    const nBars = song.sections.reduce((n, s) => n + parseBars(s.bars || "1"), 0);
+    status(chk && chk.expected && chk.expected !== chk.actual
+      ? `iReal geladen: ${file.name} · ${nBars} Takte – Achtung: laut PDF ${chk.expected} Takte, bitte prüfen.`
+      : `iReal geladen: ${file.name} · ${song.sections.length} Teile · ${nBars} Takte`);
   } catch(err) { console.error(err); status("iReal Import fehlgeschlagen."); }
   finally { e.target.value=""; }
 }
@@ -6227,6 +6231,168 @@ function parseKindToSymbol(kind, text) {
     "power":"5"
   };
   return map[kind] || kind || "";
+}
+
+// ── WIEDERHOLUNGEN AUSSCHREIBEN ─────────────────────────────────────
+// Input: Takte mit { chords, repeatStart, repeatEnd, volta, voltaStart, sectionName, sectionStart }
+// Output: lineare Taktfolge, wie sie gespielt wird. Der wiederholte Teil wird eine neue
+// Section mit gleichem Namen (sectionBreak). Wiederholungszeichen entfallen, Volten bleiben als Label.
+function linearizeMeasures(ms) {
+  const out = [];
+  let repStart = 0;
+  const strip = m => { const c = { ...m }; c.repeatStart = false; c.repeatEnd = false; return c; };
+  ms.forEach((m, i) => {
+    if (m.repeatStart) repStart = i;
+    out.push(strip(m));
+    if (!m.repeatEnd) return;
+    // zweiter Durchgang: vom Wiederholungsbeginn bis vor die 1. Volte
+    let stop = i;
+    for (let j = repStart; j <= i; j++) { if (ms[j].volta) { stop = j - 1; break; } }
+    for (let j = repStart; j <= stop; j++) {
+      const c = strip(ms[j]);
+      c.volta = ""; c.voltaStart = false; c.voltaEnd = false;
+      c.sectionStart = false;
+      c.sectionBreak = j === repStart;
+      c.sectionName  = ms[repStart].sectionName;
+      c.replayed     = true;
+      out.push(c);
+    }
+    repStart = i + 1;
+  });
+  return out;
+}
+
+// ── iReal-PDF (Textebene, deutsch) ─────────────────────────────────
+// iReal Pro schreibt in seine PDFs eine Textebene wie:
+//   "Probensymbol: A" · "Takt 3, d 7b 13" · "Takt 2, Symbol: Vorherigen Takt wiederholen"
+//   "Ende 1" · "Wiederholungs-Taktstrich Start/Ende" · "h b 6" (= B♭6)
+function isIRealAccessibleText(text) {
+  return /Probensymbol:/.test(text) || /^Takt \d+,/m.test(text);
+}
+
+// "g Moll 6" → "G-6", "'A' HalbMoll vermindert 7 d 7b 9" → ["Aø7","D7b9"]
+function parseGermanIRealChords(line) {
+  let t = " " + line.replace(/[’‘]/g, "'") + " ";
+  t = t.replace(/HalbMoll\s+vermindert/gi, " ø ")
+       .replace(/übermä(?:ss|ß)ig/gi, " + ")
+       .replace(/vermindert/gi, " o ")
+       .replace(/Moll/gi, " - ")
+       .replace(/Dur/gi, " ^ ")
+       .replace(/Kreuz/gi, " # ")
+       // Ziffer direkt gefolgt von neuem Grundton (nicht b/# = Alteration): "7g" → "7 g"
+       .replace(/(\d)(?=[ac-hAC-H](?:\s|$|'))/g, "$1 ");
+  const tokens = t.split(/\s+/).filter(Boolean);
+  const chords = [];
+  let cur = null, justRoot = false;
+  for (const tok of tokens) {
+    // Vorzeichen direkt nach dem Grundton: "e b 7" = E♭7, "h b 6" = B♭6
+    if (justRoot && (tok === "b" || tok === "#")) { cur += tok; justRoot = false; continue; }
+    const rm = tok.match(/^'?([a-hA-H])'?$/);
+    if (rm) {
+      if (cur) chords.push(cur);
+      let root = rm[1].toUpperCase();
+      if (root === "H") root = "B";
+      cur = root; justRoot = true;
+      continue;
+    }
+    if (!cur) continue;
+    if (justRoot && (tok === "b" || tok === "#")) { cur += tok; justRoot = false; continue; }
+    justRoot = false;
+    cur += tok;
+  }
+  if (cur) chords.push(cur);
+  return chords;
+}
+
+function parseIRealAccessibleText(text) {
+  const lines = text.replace(/\r/g, "\n").split("\n").map(l => l.trim()).filter(Boolean);
+  let title = "", artist = "", styleRaw = "", ts = "4/4";
+  const measures = [];
+  let cur = null, titles = 0;
+  let pendingSection = "", pendingRS = false, pendingEnding = "", activeEnding = "";
+  let currentSection = "";
+
+  for (const line of lines) {
+    let m;
+    if ((m = line.match(/^Titel:\s*(.*)$/))) { if (++titles > 1) break; title = m[1].trim(); continue; }
+    if ((m = line.match(/^Stil:\s*(.*?)(?:\s+Komponist:\s*(.*))?$/))) { styleRaw = m[1].replace(/[()]/g, "").trim(); if (m[2]) artist = m[2].trim(); continue; }
+    if ((m = line.match(/^Komponist:\s*(.*)$/))) { artist = m[1].trim(); continue; }
+    if ((m = line.match(/^Probensymbol:\s*(.+)$/))) { pendingSection = m[1].trim(); continue; }
+    if ((m = line.match(/^Taktart:\s*(\d+)\s*,\s*(\d+)/))) { ts = m[1] + "/" + m[2]; continue; }
+    if (/^Wiederholungs-Taktstrich Start/i.test(line)) { pendingRS = true; continue; }
+    if (/Wiederholungs-Taktstrich Ende/i.test(line)) { if (cur) cur.repeatEnd = true; continue; }
+    if ((m = line.match(/^Ende\s+(\d+)/))) { pendingEnding = m[1]; continue; }
+    if (/^Doppelter Taktstrich Ende/i.test(line)) { if (cur && activeEnding) { cur.voltaEnd = true; activeEnding = ""; } continue; }
+    if ((m = line.match(/^Takt\s+(\d+),\s*(.*)$/))) {
+      if (pendingSection) currentSection = pendingSection;
+      cur = { num: Number(m[1]), chords: [], measureRepeat: false,
+              sectionName: currentSection || "A", sectionStart: !!pendingSection,
+              repeatStart: pendingRS, repeatEnd: false, volta: "", voltaStart: false, voltaEnd: false };
+      if (pendingEnding) { activeEnding = pendingEnding; cur.voltaStart = true; }
+      if (activeEnding) cur.volta = activeEnding;
+      pendingSection = ""; pendingRS = false; pendingEnding = "";
+      const rest = m[2].trim();
+      if (/^Symbol:/i.test(rest)) cur.measureRepeat = /wiederholen/i.test(rest);
+      else if (rest) cur.chords.push(...parseGermanIRealChords(rest));
+      measures.push(cur);
+      continue;
+    }
+    if (/Taktstrich|Taktlinie|^Made with iReal/i.test(line)) {
+      // "TaktstrichEnde Taktlinie d 7b 9": Akkord kann hinten dranhängen
+      const tail = line.replace(/.*Taktlinie/i, "").trim();
+      if (cur && tail && tail !== line) cur.chords.push(...parseGermanIRealChords(tail));
+      continue;
+    }
+    if (cur) cur.chords.push(...parseGermanIRealChords(line)); // Folgezeile mit weiterem Akkord
+  }
+  // Ende 1 läuft bis zum Wiederholungsende
+  measures.forEach(mm => { if (mm.volta === "1" && mm.repeatEnd) mm.voltaEnd = true; });
+  if (activeEnding && measures.length) measures[measures.length - 1].voltaEnd = true;
+
+  const sl = styleRaw.toLowerCase();
+  let style = "Jazz", feel = "Swing", groove = "Swing Ride";
+  if (/bossa/.test(sl))                    { style = "Bossa"; feel = "Latin"; groove = "Bossa"; }
+  else if (/latin|samba/.test(sl))         { style = "Latin"; feel = "Latin"; groove = "Bossa"; }
+  else if (/waltz/.test(sl) || ts === "3/4") { style = "Waltz"; feel = "Jazz Waltz"; groove = "Jazz Waltz"; }
+  else if (/funk/.test(sl))                { style = "Funk"; feel = "Straight"; groove = "Funk"; }
+  else if (/rock/.test(sl))                { style = "Rock"; feel = "Straight"; groove = "Straight 16"; }
+  else if (/pop|even/.test(sl))            { style = "Pop"; feel = "Straight"; groove = "HH auf 2 und 4"; }
+
+  const linear = linearizeMeasures(measures);
+  const sections = buildSectionsFromLinear(linear, ts, style, groove);
+  const lastNum = measures.length ? measures[measures.length - 1].num : 0;
+  return {
+    title, artist, style, feel, tempo: "",
+    countIn: ts.startsWith("3") ? "3" : "4",
+    keyCue: "", notes: `Importiert aus iReal PDF · ${styleRaw}`,
+    timeSignature: ts,
+    importedChordText: linear.map(mm => mm.measureRepeat ? "%" : mm.chords.join(" ")).join(" | "),
+    sections,
+    _barCheck: { expected: lastNum, actual: linear.length }
+  };
+}
+
+function buildSectionsFromLinear(linear, ts, style, groove) {
+  const raw = [];
+  let curSec = null;
+  linear.forEach((m, i) => {
+    const prev = i > 0 ? linear[i - 1].sectionName : null;
+    if (!curSec || m.sectionStart || m.sectionBreak || (m.sectionName && m.sectionName !== prev)) {
+      curSec = { name: m.sectionName || "A", measures: [] };
+      raw.push(curSec);
+    }
+    curSec.measures.push(m);
+  });
+  return raw.map(sec => {
+    const bars = sec.measures.length;
+    const s = makeSection(sec.name, ts, style, String(bars));
+    s.bars = String(bars); s.timeSignature = ts; s.groove = ""; s.groovePattern = groove;
+    s.chordBars = []; s.flowLabelLeft = ""; s.flowLabelRight = "";
+    s.chords   = measuresToChords(sec.measures);
+    s.barMarks = measuresToBarMarks(sec.measures);
+    s.pattern  = createPatternForSection(ts, bars, groove);
+    return s;
+  });
 }
 
 // Akkorde pro Takt: leerer Takt oder Takt-Wiederholung → "%"
@@ -6297,6 +6463,7 @@ function parseMusicXML(xmlText) {
     // Rehearsal mark → new section name
     const rehearsal = m.querySelector("rehearsal");
     if (rehearsal) currentSection = rehearsal.textContent.trim();
+    const sectionStart = !!rehearsal;
 
     // Barlines, Wiederholungen, Volten
     const barlines = m.querySelectorAll("barline");
@@ -6344,7 +6511,7 @@ function parseMusicXML(xmlText) {
       chords,
       barlineLeft,
       barlineRight,
-      repeatStart, repeatEnd, endingStart, endingStop, measureRepeat
+      repeatStart, repeatEnd, endingStart, endingStop, measureRepeat, sectionStart
     });
   });
 
@@ -6357,17 +6524,19 @@ function parseMusicXML(xmlText) {
     if (activeVolta && m.endingStop) { m.voltaEnd = true; activeVolta = ""; }
   });
 
+  // ── Wiederholungen ausschreiben (A mit 1./2. Volte → zwei A-Teile) ──
+  const linear = linearizeMeasures(allMeasures);
+
   // ── Group measures into sections ──
-  // A new section starts when sectionName changes OR when a left light-light barline appears
-  // (which iReal uses to mark section starts)
+  // Neue Section bei Probensymbol, Namenswechsel oder ausgeschriebener Wiederholung
   const rawSections = [];
   let curSec = null;
 
-  allMeasures.forEach((m, i) => {
-    const prevSection = i > 0 ? allMeasures[i-1].sectionName : null;
+  linear.forEach((m, i) => {
+    const prevSection = i > 0 ? linear[i-1].sectionName : null;
     const nameChanged = m.sectionName && m.sectionName !== prevSection;
 
-    if (!curSec || nameChanged) {
+    if (!curSec || nameChanged || m.sectionStart || m.sectionBreak) {
       if (curSec) rawSections.push(curSec);
       curSec = {
         name: m.sectionName || "A",
