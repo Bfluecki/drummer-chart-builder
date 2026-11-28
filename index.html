@@ -3029,7 +3029,14 @@ const INSTRUMENTS = [
   { key: "ft",  label: "FT" },
   { key: "cr",  label: "CR" }
 ];
-const GROOVE_ROWS = ["hh","sn","bd","tom","cr","ft"];
+const GROOVE_ROWS = ["hh","sn","bd","tom","cr","ft","cb","hf"];   // cb = Cowbell, hf = Hi-Hat mit Fuss
+const EXTRA_ROWS  = ["cb","hf"];   // nur sichtbar, wenn benutzt oder zugeschaltet
+// Welche Zusatzzeilen zeigt ein Teil? (benutzt oder im Editor zugeschaltet)
+function sectionExtraRows(section, interactive) {
+  return EXTRA_ROWS.filter(k => (section.pattern?.[k] || []).some(Boolean)
+    || (section.barPatterns || []).some(bp => bp && (bp[k] || []).some(Boolean))
+    || (interactive && section.showExtraRows));
+}
 
 // Paint mode per section: sectionId → "a" | "b" | "off" | "barRep1" | "barRep2"
 const sectionPaintMode = {};
@@ -3812,22 +3819,26 @@ function renderDrumNotationSVG(options) {
   var barW     = spb * stepW;
   var svgW     = leftPad + bars * barW + (bars - 1) * barGap + 8;
   var dynH     = 20; // extra height at bottom for dynamics line (cresc/decresc)
-  var svgH     = 142 + dynH; // 142 = 130 (original) + 12 (beam zone shift)
   var rowH     = 18; // height of each interactive row area
 
-  // 6 display rows: CY (crash), HH, TT, SN, FT, BD
-  // Rows shifted 12px down from original to create beam zone at top
-  var DISP = [
-    { key:"cr",  y:26,  label:"CY", sym:"x"      },
-    { key:"hh",  y:44,  label:"HH", sym:"x"      },
-    { key:"tom", y:62,  label:"TT", sym:"circle"  },
-    { key:"sn",  y:80,  label:"SN", sym:"circle"  },
-    { key:"ft",  y:98,  label:"FT", sym:"circle"  },
-    { key:"bd",  y:116, label:"BD", sym:"circle"  }
-  ];
+  // Zeilen: optional CB (Cowbell) oben, CY, HH, TT, SN, FT, BD, optional HF (HiHat-Fuss) unten
+  var extraRows = options.extraRows || [];
+  var DISP = [];
+  if (extraRows.indexOf("cb") >= 0) DISP.push({ key:"cb", label:"CB", sym:"diamond" });
+  DISP.push(
+    { key:"cr",  label:"CY", sym:"x"      },
+    { key:"hh",  label:"HH", sym:"x"      },
+    { key:"tom", label:"TT", sym:"circle"  },
+    { key:"sn",  label:"SN", sym:"circle"  },
+    { key:"ft",  label:"FT", sym:"circle"  },
+    { key:"bd",  label:"BD", sym:"circle"  }
+  );
+  if (extraRows.indexOf("hf") >= 0) DISP.push({ key:"hf", label:"HF", sym:"x" });
+  DISP.forEach(function(r, i) { r.y = 26 + i * 18; });
+  var svgH     = 142 + dynH + (DISP.length - 6) * 18; // 142 = 130 (original) + 12 (beam zone shift)
   // Beam zone: stems for CY/HH notes go up to beamY; BD stems go down
-  var beamY    = 8;   // y of the beam line above CY row
-  var beamRows = ["cr","hh"]; // rows that participate in the upper beam
+  var beamY    = 8;   // y of the beam line above the top row
+  var beamRows = extraRows.indexOf("cb") >= 0 ? ["cb","cr","hh"] : ["cr","hh"]; // rows in the upper beam
 
   var staffTop    = DISP[0].y - 8;
   var staffBottom = DISP[DISP.length - 1].y + 8;
@@ -3975,7 +3986,8 @@ function renderDrumNotationSVG(options) {
   // stepsPerBeat determines beam groups (e.g. 4/4 with 8 steps → 2 steps/beat)
   var tsNum  = parseInt(ts.split('/')[0]) || 4;
   var spBeat = Math.max(1, Math.round(spb / tsNum)); // steps per beat
-  var bdRow  = DISP[DISP.length - 1]; // BD is always last
+  var bdRow  = DISP.find(function(d){ return d.key === "bd"; });
+  var hfRow  = DISP.find(function(d){ return d.key === "hf"; });
 
   for (var bar = 0; bar < bars; bar++) {
     if (barReps[bar]) continue; // skip repeat bars — no stems needed
@@ -4006,6 +4018,13 @@ function renderDrumNotationSVG(options) {
       var vBD = patVal(bdRow.key, idx);
       if (vBD && vBD !== false) {
         s += '<line x1="'+(cxS-5)+'" y1="'+bdRow.y+'" x2="'+(cxS-5)+'" y2="'+(bdRow.y+14)+'" stroke="'+C.note+'" stroke-width="1.4"/>';
+      }
+      // HiHat mit Fuss: Hals nach unten
+      if (hfRow) {
+        var vHF = patVal("hf", idx);
+        if (vHF && vHF !== false) {
+          s += '<line x1="'+(cxS-4)+'" y1="'+hfRow.y+'" x2="'+(cxS-4)+'" y2="'+(hfRow.y+14)+'" stroke="'+C.note+'" stroke-width="1.4"/>';
+        }
       }
 
       // Upward stems for beam rows (CR and HH): connect from × notehead up to beamY
@@ -4090,6 +4109,14 @@ function svgNoteSymbol(val, cx, cy, defaultSym, C) {
          + '<circle cx="'+(cx+4)+'" cy="'+(cy-6)+'" r="2.4" fill="'+rc+'"/>'
          + '<circle cx="'+(cx+1)+'" cy="'+(cy-1)+'" r="2.4" fill="'+rc+'"/>';
 
+  // ── Cowbell: Raute ────────────────────────────────────────────────
+  if (defaultSym === "diamond") {
+    var dc = val === ">" ? C.accent : val === "g" ? C.ghost : C.note;
+    var d  = '<path d="M '+cx+','+(cy-5)+' L '+(cx+5)+','+cy+' L '+cx+','+(cy+5)+' L '+(cx-5)+','+cy+' Z" fill="'+dc+'" stroke="'+dc+'" stroke-width="1"/>';
+    if (val === ">") d += '<text x="'+cx+'" y="'+(cy-8)+'" text-anchor="middle" font-size="9" fill="'+C.accent+'" font-weight="900">&gt;</text>';
+    return d;
+  }
+
   // ── HH / Cymbal rows: × and open-circle noteheads ─────────────────
   if (defaultSym === "x") {
     if (val === "o") {
@@ -4158,6 +4185,7 @@ function renderGrooveNotation(tpl) {
   });
   return renderDrumNotationSVG({
     ts: ts, bars: 2, spb: spb, showClef: true,
+    extraRows: EXTRA_ROWS.filter(function(k){ return (tpl.pattern[k]||[]).length; }),
     patVal: function(k, idx) {
       if (!patBool[k]) return false;
       if (!patBool[k][idx]) return false;
@@ -4180,6 +4208,7 @@ function renderGrooveNotationInteractive(tpl, ti) {
   });
   return renderDrumNotationSVG({
     ts: ts, bars: 2, spb: spb, ti: ti, interactive: true, showClef: true,
+    extraRows: EXTRA_ROWS,
     patVal: function(k, idx) {
       if (!patBool[k]) return false;
       if (!patBool[k][idx]) return false;
@@ -4204,7 +4233,7 @@ function barAnnoHTML(type) {
 
 // Build a bar-level pattern from a groove template (1-based indices → 0-based bool/val arrays)
 function _barPatFromTemplate(tpl, stepsPer) {
-  const ROWS = ['cr','hh','tom','sn','ft','bd'];
+  const ROWS = ['cr','hh','tom','sn','ft','bd','cb','hf'];
   const pat = {};
   ROWS.forEach(k => {
     pat[k] = Array(stepsPer).fill(false);
@@ -4459,6 +4488,7 @@ function renderMiniNotation(section, barsPerRow, interactive) {
       sectionId:   interactive ? section.id : null,
       stepOffset:  stepOff,
       showClef:    rowStart === 0,
+      extraRows:   sectionExtraRows(section, !!interactive),
       patVal: function(k, idx) {
         const bIdx     = rowStart + Math.floor(idx / stepsPer);
         const stepInB  = idx % stepsPer;
@@ -5604,6 +5634,8 @@ function renderSections() {
             style="width:200px;" />
         </div>
         <div style="display:flex;gap:6px;">
+          <button data-extra-rows="${section.id}" class="btn btn-outline btn-sm${section.showExtraRows ? " active" : ""}" type="button"
+            title="Zeilen für Cowbell (CB) und HiHat mit Fuss (HF) ein-/ausblenden">${section.showExtraRows ? "− CB/HF" : "+ CB/HF"}</button>
           <button data-duplicate="${section.id}" class="btn btn-outline btn-sm" type="button">⧉ Kopieren</button>
           <button data-remove="${section.id}" class="btn btn-danger btn-sm" type="button">Löschen</button>
         </div>
@@ -5769,6 +5801,14 @@ function renderSections() {
     });
   });
 
+  host.querySelectorAll("[data-extra-rows]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const sec = song.sections.find(x => x.id === btn.dataset.extraRows);
+      if (!sec) return;
+      sec.showExtraRows = !sec.showExtraRows;
+      saveLocal(); renderSections(); renderPreview();
+    });
+  });
   host.querySelectorAll("[data-duplicate]").forEach(btn => {
     btn.addEventListener("click", e => {
       const srcId = e.target.dataset.duplicate;
@@ -7230,7 +7270,8 @@ function isDrumMusicXML(text) {
 function drumTarget(name, midi, ghost, open) {
   const n = String(name || "").toLowerCase();
   const by = (row, val) => ({ row, val });
-  if (/pedal/.test(n) && /hat|hh/.test(n)) return null;                       // Pedal-HiHat: keine Zeile
+  if (/pedal|foot/.test(n) && /hat|hh/.test(n)) return by("hf", true);        // HiHat mit Fuss
+  if (/cow ?bell/.test(n))                 return by("cb", true);
   if (/open/.test(n) && /hat|hh/.test(n)) return by("hh", "o");
   if (/hat|hh/.test(n))                    return by("hh", open ? "o" : true);
   if (/kick|bass ?drum|^bd/.test(n))       return by("bd", true);
@@ -7245,6 +7286,8 @@ function drumTarget(name, midi, ghost, open) {
   if (gm === 35 || gm === 36) return by("bd", true);
   if (gm === 37) return by("sn", "x");
   if (gm === 38 || gm === 40) return by("sn", ghost ? "g" : true);
+  if (gm === 44) return by("hf", true);
+  if (gm === 56) return by("cb", true);
   if (gm === 42) return by("hh", true);
   if (gm === 46) return by("hh", "o");
   if (gm === 49 || gm === 52 || gm === 55 || gm === 57) return by("cr", ">");
@@ -7309,7 +7352,9 @@ function parseDrumMusicXML(xmlText) {
       const nh   = el.querySelector("notehead");
       const ghost = nh?.getAttribute("parentheses") === "yes";
       const open  = !!el.querySelector("technical > open, articulations > open");
-      const tgt = drumTarget(instNames[iid], instMidi[iid], ghost, open);
+      let tgt = drumTarget(instNames[iid], instMidi[iid], ghost, open);
+      // Moises: «other» mit eckigem Notenkopf bzw. GM 56 ist die Cowbell
+      if (!tgt && /^other$/i.test(instNames[iid] || "") && (nh?.textContent === "square" || instMidi[iid] - 1 === 56)) tgt = { row: "cb", val: true };
       if (!tgt) { const k = instNames[iid] || "unbekannt"; skipped[k] = (skipped[k] || 0) + 1; return; }
       const step = Math.round(start / stepDiv);
       if (step < 0 || step >= stepsPer) return;
@@ -8623,6 +8668,7 @@ function perfShow() {
         svg += renderDrumNotationSVG({
           ts, bars: rowBars, spb: stepsPer, dark: true,
           barRepeats: barReps,
+          extraRows: sectionExtraRows(s, false),
           patVal: (k, idx) => (s.pattern?.[k] || [])[rowStart * stepsPer + idx] || false
         });
       }
