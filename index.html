@@ -7671,23 +7671,43 @@ function libraryDeleteSong(name) {
   }
 }
 
+function libraryUniqueCopyName(name, songs) {
+  const base = name.replace(/ \(Kopie(?: \d+)?\)$/, "");
+  const taken = new Set(songs.map(s => s.name));
+  let n = 1, cand = base + " (Kopie)";
+  while (taken.has(cand)) { n++; cand = `${base} (Kopie ${n})`; }
+  return cand;
+}
+
 function libraryDuplicateSong(name) {
   const songs = libraryLoad();
   const entry = songs.find(s => s.name === name);
   if (!entry) return;
-  const copyName = name + " (Kopie)";
+  let copyName = libraryUniqueCopyName(name, songs);
+  const input = window.prompt("Name der Kopie:", copyName);
+  if (input === null) return;                       // abgebrochen
+  copyName = input.trim() || copyName;
+  if (songs.some(s => s.name === copyName)) {
+    alert(`"${copyName}" gibt es schon. Bitte anderen Namen wählen.`);
+    return;
+  }
   const copy = JSON.parse(JSON.stringify(entry));
   copy.name = copyName;
   copy.id   = uid();
-  copy.syncStatus = SYNC_STATUS.LOCAL_ONLY;
+  copy.savedAt = new Date().toLocaleString("de-CH");
+  copy.syncStatus = SYNC_STATUS.MODIFIED;
   copy.localModifiedAt = new Date().toISOString();
   copy.githubSyncedAt  = null;
   if (copy.data) { copy.data.title = copyName; }
-  songs.unshift(copy);
+  const idx = songs.findIndex(s => s.name === name);
+  songs.splice(idx + 1, 0, copy);                   // direkt unter dem Original
   librarySave(songs);
+  syncQueueAdd(copyName);
+  if (typeof syncUpdatePill === "function") syncUpdatePill();
   libraryRenderList();
-  renderSongsTab();
+  if (typeof renderSongsTab === "function") renderSongsTab();
   status(`"${copyName}" erstellt ✓`);
+  syncProcessQueue().catch(() => {});
 }
 
 function libraryLoadSong(name) {
@@ -7735,6 +7755,7 @@ function libraryRenderList() {
         <div class="lib-song-meta">${escapeHtml(s.savedAt)} · ${(s.data.sections||[]).length} Sections · ${escapeHtml(s.data.style||"—")}${s.data.version ? " · v: "+escapeHtml(s.data.version) : ""}</div>
       </div>
       <button class="btn btn-dark btn-sm lib-load-btn" data-songname="${escapeHtml(s.name)}" type="button">Laden</button>
+      <button class="btn btn-outline btn-sm lib-dup-btn" data-songname="${escapeHtml(s.name)}" title="Duplizieren" type="button">⎘</button>
       <button class="btn btn-danger btn-sm lib-delete-btn" data-songname="${escapeHtml(s.name)}" type="button">✕</button>
     </div>
   `).join("");
@@ -7742,6 +7763,9 @@ function libraryRenderList() {
   // Bind via event delegation — no onclick needed
   host.querySelectorAll(".lib-load-btn").forEach(btn => {
     btn.addEventListener("click", () => libraryLoadSong(btn.dataset.songname));
+  });
+  host.querySelectorAll(".lib-dup-btn").forEach(btn => {
+    btn.addEventListener("click", () => libraryDuplicateSong(btn.dataset.songname));
   });
   host.querySelectorAll(".lib-delete-btn").forEach(btn => {
     btn.addEventListener("click", () => libraryDeleteSong(btn.dataset.songname));
