@@ -326,6 +326,8 @@
     .perf-notation-lbl { font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:#4b5563;margin-bottom:3px; }
     .perf-notation-wrap { overflow:hidden;border-radius:4px; width:100%; }
     .perf-notation-inner { width:max-content; }
+    .perf-sec-colored { border-left:5px solid var(--fc-line); padding-left:10px; }
+    .perf-sec-colored .perf-notation-lbl { display:flex; align-items:center; }
     /* Akkordzeile im dunklen Live-Modus */
     .perf-notation .ch-cell { color:#f3f4f6; border-left-color:#e5e7eb; }
     .perf-notation .ch-cell.sec-end { box-shadow: inset -2px 0 0 #0d1117, inset -4px 0 0 #e5e7eb; }
@@ -336,7 +338,7 @@
                   radial-gradient(circle, #e5e7eb 2px, transparent 2.4px) 0 23px / 6px 6px no-repeat; }
     .perf-notation .ch-volta { border-color:#e5e7eb; color:#e5e7eb; }
     .perf-notation .ch-pct { color:#f3f4f6; }
-    .perf-notation .ch-badge { background:#0d1117; color:#f3f4f6; border-color:#f3f4f6; }
+    .perf-notation .ch-badge { color:#fff; border-color:#fff; }
     /* BPM Row */
     .perf-bpm-row { display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 16px;flex-shrink:0;flex-wrap:wrap;border-top:1px solid #1f2937; }
     .perf-bpm-adj { background:#1f2937;border:none;color:#9ca3af;border-radius:8px;font:700 13px 'DM Mono',monospace;cursor:pointer;padding:0 10px;touch-action:manipulation;transition:background .1s;min-width:36px;height:36px;display:flex;align-items:center;justify-content:center; }
@@ -1629,7 +1631,16 @@
     .prev-subtab:hover { border-color:var(--ink2);color:var(--ink2); }
     .prev-subtab.active { background:var(--ink);border-color:var(--ink);color:#fff; }
     #notationSheet .ns-section { margin-bottom:18px; }
-    #notationSheet .ns-head { display:flex;align-items:center;gap:8px;padding:5px 0 4px;border-bottom:2px solid var(--ink);margin-bottom:6px; }
+    #notationSheet .ns-head { display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:2px solid var(--fc-ink, var(--ink));margin-bottom:6px;background:var(--fc-bg, transparent); }
+    /* Teile farbig wie im Form Builder: Streifen links, Badge, Kopfband */
+    .sec-colored { border-left:4px solid var(--fc-ink, #475569); padding-left:8px; }
+    .sec-badge { display:inline-flex; align-items:center; justify-content:center; min-width:26px; height:24px; padding:0 7px;
+      border-radius:6px; background:var(--fc-ink, #475569); color:#fff; font:800 13px/1 'Syne',sans-serif; letter-spacing:.02em; }
+    .sec-name { font-family:'Syne',sans-serif; font-weight:800; font-size:11pt; color:var(--fc-ink, var(--ink)); }
+    .sec-meta { font-size:9px; color:var(--ink2); }
+    .ls-section-sep.sec-colored-head { background:var(--fc-bg); border-left:4px solid var(--fc-ink); border-bottom:2px solid var(--fc-ink);
+      padding:4px 8px; margin-top:8px; text-transform:none; letter-spacing:0; font-size:9px; color:var(--ink2); gap:8px; }
+    .ls-section-sep.sec-colored-head::after { display:none; }
     #notationSheet .ns-head-right { margin-left:auto;font-size:9px;color:var(--ink3);font-family:'DM Mono',monospace;text-align:right; }
     #notationSheet .ns-notation { overflow-x:hidden; }
     #notationSheet .ns-notation svg { display:block; }
@@ -1939,8 +1950,8 @@
     /* ── AKKORDZEILE (iReal-Stil) ───────────────────────── */
     .ch-row { display:flex; align-items:stretch; margin:6px 0 2px; }
     .ch-lead { flex-shrink:0; display:flex; align-items:flex-start; justify-content:flex-start; padding-left:4px; }
-    .ch-badge { display:inline-block; min-width:20px; padding:1px 4px; border:2px solid #111827; border-radius:2px;
-      font:800 13px/1.15 'Syne',sans-serif; color:#111827; background:#fff; text-align:center; margin-top:2px; }
+    .ch-badge { display:inline-block; min-width:22px; padding:3px 5px; border:2px solid var(--fc-ink, #111827); border-radius:5px;
+      font:800 14px/1.1 'Syne',sans-serif; color:#fff; background:var(--fc-ink, #111827); text-align:center; margin-top:2px; }
     .ch-cell { position:relative; flex-shrink:0; height:40px; border-left:2px solid #111827; box-sizing:border-box;
       padding:10px 4px 0 7px; color:#111827; }
     .ch-cell.sec-end { box-shadow: inset -2px 0 0 #fff, inset -4px 0 0 #111827; }
@@ -3538,6 +3549,31 @@ function getFormClass(name) {
   return `form-${normalizeFormName(name).replace(/\s+/g,"")}`;
 }
 
+// Farben je Teil – gleiche Werte wie .form-A, .form-B … (Form Builder)
+const FORM_COLORS = {
+  A: ["#dbeafe", "#1d4ed8", "#bfdbfe"], B: ["#dcfce7", "#166534", "#bbf7d0"],
+  C: ["#ffedd5", "#c2410c", "#fed7aa"], D: ["#f3e8ff", "#7e22ce", "#e9d5ff"],
+  E: ["#fce7f3", "#be185d", "#fbcfe8"], F: ["#fef3c7", "#92400e", "#fde68a"],
+  Intro: ["#e0f2fe", "#0369a1", "#bae6fd"], Verse: ["#f0fdf4", "#15803d", "#bbf7d0"],
+  Chorus: ["#fff7ed", "#b45309", "#fed7aa"], Schluss: ["#fee2e2", "#b91c1c", "#fecaca"],
+  Ending: ["#fee2e2", "#b91c1c", "#fecaca"], Bridge: ["#ede9fe", "#5b21b6", "#ddd6fe"],
+  Part: ["#f1f5f9", "#475569", "#cbd5e1"]
+};
+function formColors(name) {
+  const k = normalizeFormName(name || "Part").replace(/\s+/g, "");
+  const c = FORM_COLORS[k] || FORM_COLORS.Part;
+  return { bg: c[0], ink: c[1], line: c[2] };
+}
+// Inline-CSS-Variablen für einen Teil (für Kopf, Streifen, Badge)
+function sectionColorVars(name) {
+  const c = formColors(name);
+  return `--fc-bg:${c.bg};--fc-ink:${c.ink};--fc-line:${c.line};`;
+}
+function sectionBadgeText(name) {
+  const f = normalizeFormName(name || "Part");
+  return f.length > 6 ? f.slice(0, 6) : f;
+}
+
 // ── SECTION FACTORY ──────────────────────────────────
 function makeSection(name = "", timeSignature = "4/4", style = "Pop", bars = "2") {
   const groovePattern = (timeSignature === "3/4" || String(style).toLowerCase().includes("waltz"))
@@ -4230,7 +4266,7 @@ function renderChordRow(section, rowStart, rowBars, barW, barGap, lPad, interact
   const isFirstRow = rowStart === 0;
   const label  = String(section.name || "").trim();
   const badge  = isFirstRow && label
-    ? `<span class="ch-badge" title="${escapeHtml(label)}">${escapeHtml(label.length > 3 ? label.slice(0, 3) : label)}</span>` : "";
+    ? `<span class="ch-badge" style="${sectionColorVars(label)}" title="${escapeHtml(label)}">${escapeHtml(label.length > 3 ? label.slice(0, 3) : label)}</span>` : "";
 
   let html = `<div class="ch-row" style="padding-left:0;">`;
   html += `<div class="ch-lead" style="width:${lPad}px;">${badge}</div>`;
@@ -6249,10 +6285,13 @@ function renderNotationSheet() {
     const lead = section.ablaufInstrument ? `🎤 ${escapeHtml(section.ablaufInstrument)}` : "";
     const notesSvg = renderMiniNotation(section);
 
-    return `<div class="ns-section">
+    const nm = String(section.name || "").trim();
+    const showName = nm && nm.toLowerCase() !== formName.toLowerCase();
+    return `<div class="ns-section sec-colored" style="${sectionColorVars(formName)}">
       <div class="ns-head">
-        <span style="font-family:'Syne',sans-serif;font-weight:800;font-size:11pt;">${escapeHtml(section.name||"Section")}</span>
-        <span style="font-size:9px;color:var(--ink3);">${bars} Takt${bars!==1?"e":""} · ${ts}</span>
+        <span class="sec-badge">${escapeHtml(sectionBadgeText(formName))}</span>
+        ${showName ? `<span class="sec-name">${escapeHtml(nm)}</span>` : ""}
+        <span class="sec-meta">${bars} Takt${bars!==1?"e":""} · ${ts}</span>
         ${section.formNotes ? `<span style="font-size:9px;color:var(--ink3);font-style:italic;">· ${escapeHtml(section.formNotes)}</span>` : ""}
         <div class="ns-head-right">${metaParts}${lead ? (metaParts?" · ":"") + lead : ""}</div>
       </div>
@@ -6293,7 +6332,12 @@ function renderLayoutSheet() {
     if (s.id !== lastSectionId) {
       lastSectionId = s.id;
       const lead = s.ablaufInstrument ? " · 🎤 " + escapeHtml(s.ablaufInstrument) : "";
-      html += `<div class="ls-section-sep">${escapeHtml(s.name || "Section")} &nbsp;${bars} Takte · ${ts}${metaParts ? " · "+escapeHtml(metaParts) : ""}${lead}</div>`;
+      const nm = String(s.name || "").trim();
+      const showName = nm && nm.toLowerCase() !== formName.toLowerCase();
+      html += `<div class="ls-section-sep sec-colored-head" style="${sectionColorVars(formName)}">
+        <span class="sec-badge">${escapeHtml(sectionBadgeText(formName))}</span>
+        ${showName ? `<span class="sec-name">${escapeHtml(nm)}</span>` : ""}
+        <span class="sec-meta">${bars} Takte · ${ts}${metaParts ? " · "+escapeHtml(metaParts) : ""}${lead}</span></div>`;
     }
 
     // Render notation SVG compact
@@ -6301,7 +6345,7 @@ function renderLayoutSheet() {
 
     const repLabel = count > 1 ? `<span class="ls-repnum">${r+1}/${count}</span>` : "";
 
-    html += `<div class="ls-row">
+    html += `<div class="ls-row sec-colored" style="${sectionColorVars(formName)}">
       ${count > 1 ? `<div class="ls-repnum">${r+1}/${count}</div>` : ""}
       <div class="ls-notation">${notesSvg}</div>
     </div>`;
@@ -6357,7 +6401,14 @@ function applySheetFit(opts = {}) {
     el.style.zoom = ""; el.style.height = "";
     if (inner) { inner.style.transform = ""; inner.style.width = ""; inner.style.transformOrigin = ""; }
     if (!inner || el.offsetParent === null) return;
-    const avail = opts.avail || el.parentElement.clientWidth;
+    let avail = el.parentElement.clientWidth;
+    if (opts.avail) {
+      // feste Druckbreite minus Einzug dieses Blocks (Farbstreifen, Abstände) gegenüber der Seite
+      const page = document.getElementById("a4Page");
+      const cs = getComputedStyle(page);
+      const pageInner = page.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      avail = opts.avail - Math.max(0, pageInner - el.parentElement.clientWidth);
+    }
     const need  = naturalNotationWidth(inner);
     if (!avail || !need || need <= avail) return;
     const z = avail / need;
@@ -8379,10 +8430,12 @@ function perfShow() {
       }
       const badge      = normalizeFormName(s.name || "Part");
       const badgeClass = getFormClass(badge);
-      return `<div class="perf-notation-sec">
+      const nm = String(s.name || "").trim();
+      const showName = nm && nm.toLowerCase() !== badge.toLowerCase();
+      return `<div class="perf-notation-sec perf-sec-colored" style="${sectionColorVars(badge)}">
         <div class="perf-notation-lbl">
-          <span class="form-badge ${badgeClass}" style="font-size:8px;padding:2px 8px;">${escapeHtml(badge)}</span>
-          <span style="margin-left:6px;">${escapeHtml(s.name || "Part")} · ${bars} Takt${bars!==1?"e":""} · ${ts}</span>
+          <span class="sec-badge">${escapeHtml(sectionBadgeText(badge))}</span>
+          <span style="margin-left:8px;">${showName ? escapeHtml(nm) + " · " : ""}${bars} Takt${bars!==1?"e":""} · ${ts}</span>
         </div>
         <div class="perf-notation-wrap"><div class="perf-notation-inner">${svg}</div></div>
       </div>`;
