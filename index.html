@@ -1639,6 +1639,20 @@
     .a4-page .ns-notation svg, .a4-page .ls-notation svg { max-width:none !important; }
     .a4-page .ns-notation, .a4-page .ls-notation { overflow:visible !important; }
     .a4-page .a4-body, .a4-page .a4-right, #notationSheet, #layoutSheet, .ns-section, .ls-row { min-width:0; max-width:100%; }
+    .sys { display:flex; flex-direction:column; gap:2px; break-inside:avoid; page-break-inside:avoid; }
+    @media print {
+      /* Notation wird als Ganzes skaliert, nicht jede SVG einzeln auf 100 % */
+      #bottomNav, #perfOverlay, .sec-palette, #iosHelper { display:none !important; }
+      body { padding-bottom:0 !important; }
+      .a4-page .ns-notation svg, .a4-page .ls-notation svg { width:auto !important; max-width:none !important; }
+      .a4-page .ns-notation, .a4-page .ls-notation { overflow:visible !important; }
+      .a4-page { overflow:visible !important; min-height:0 !important; }
+      .ns-section, .ls-row { break-inside:auto !important; page-break-inside:auto !important; }
+      .sys { break-inside:avoid !important; page-break-inside:avoid !important; }
+      .ns-head, .ls-section-sep, .ch-row { break-after:avoid !important; page-break-after:avoid !important; }
+      #notationSheet, #layoutSheet, #prevNotationView, #prevLayoutView, .a4-body, .a4-right { break-inside:auto !important; }
+      @page { margin: 10mm 0; }
+    }
 
     /* ── Chart Layout View ── */
     #layoutSheet { }
@@ -4323,7 +4337,9 @@ function designerBarsPerRow(stepsPer) {
 function naturalNotationWidth(inner) {
   let need = 0;
   [...inner.children].forEach(x => {
-    if (x.tagName.toLowerCase() === "svg") {
+    if (x.classList && x.classList.contains("sys")) {
+      need = Math.max(need, naturalNotationWidth(x));
+    } else if (x.tagName.toLowerCase() === "svg") {
       need = Math.max(need, Number(x.getAttribute("width")) || x.getBoundingClientRect().width);
     } else if (x.children.length) {
       // Zeile aus festen Spalten (Akkordzeile, Break-Zone, Notizen): Summe der Kinderbreiten
@@ -4375,6 +4391,7 @@ function renderMiniNotation(section, barsPerRow, interactive) {
   for (let rowStart = 0; rowStart < bars; rowStart += BPR) {
     const rowBars  = Math.min(BPR, bars - rowStart);
     const stepOff  = rowStart * stepsPer;
+    html += '<div class="sys">';   // Systemzeile: Akkorde + Drum Line, beim Drucken nicht trennen
 
     // Akkordzeile (oben) — im Designer immer, in der Vorschau nur wenn Akkorde vorhanden
     if (interactive || sectionHasChords(section)) {
@@ -4442,6 +4459,7 @@ function renderMiniNotation(section, barsPerRow, interactive) {
       inpRow += '</div>';
       html += inpRow;
     }
+    html += '</div>';  // .sys
   }
   html += '</div>';
   return html;
@@ -6330,26 +6348,42 @@ window.addEventListener("resize", () => { clearTimeout(window._perfFitT); window
 window.addEventListener("orientationchange", () => setTimeout(fitPerfNotation, 300));
 
 // Notation auf Seitenbreite skalieren (Akkordzeile + Drum Line zusammen, damit sie fluchten)
-function fitSheetNotation() {
-  requestAnimationFrame(() => {
-    document.querySelectorAll("#a4Page .ns-notation, #a4Page .ls-notation").forEach(el => {
-      el.style.zoom = "";
-      const inner = el.firstElementChild;
-      if (!inner || !el.clientWidth) return;
-      // verfügbare Breite = Breite der Seite (Elternelement), benötigte = breiteste Zeile
-      const avail = el.parentElement.clientWidth;
-      let need = 0;
-      inner.querySelectorAll(":scope > svg, :scope > .ch-row, :scope > div > svg").forEach(x => {
-        const w = x.tagName.toLowerCase() === "svg" ? Number(x.getAttribute("width")) || x.getBoundingClientRect().width
-                                                    : x.scrollWidth;
-        need = Math.max(need, w);
-      });
-      if (avail && need > avail) el.style.zoom = (avail / need).toFixed(4);
-    });
+// opts.avail: feste Breite (z.B. Druckbreite), opts.mode: "zoom" (Standard) oder "transform"
+// (html2canvas für den PDF-Download kennt kein CSS-zoom, aber transform)
+const PRINT_CONTENT_PX = Math.round((210 - 20) / 25.4 * 96);   // A4 minus 2×10 mm Rand ≈ 718 px
+function applySheetFit(opts = {}) {
+  document.querySelectorAll("#a4Page .ns-notation, #a4Page .ls-notation").forEach(el => {
+    const inner = el.firstElementChild;
+    el.style.zoom = ""; el.style.height = "";
+    if (inner) { inner.style.transform = ""; inner.style.width = ""; inner.style.transformOrigin = ""; }
+    if (!inner || el.offsetParent === null) return;
+    const avail = opts.avail || el.parentElement.clientWidth;
+    const need  = naturalNotationWidth(inner);
+    if (!avail || !need || need <= avail) return;
+    const z = avail / need;
+    if (opts.mode === "transform") {
+      inner.style.width = need + "px";
+      inner.style.transformOrigin = "0 0";
+      inner.style.transform = `scale(${z.toFixed(4)})`;
+      el.style.height = Math.ceil(inner.offsetHeight * z) + "px";
+    } else {
+      el.style.zoom = z.toFixed(4);
+    }
   });
 }
+function fitSheetNotation(opts) {
+  if (opts) return applySheetFit(opts);
+  requestAnimationFrame(() => applySheetFit());
+}
+// Drucken: auf Druckbreite skalieren, danach zurück (Safari meldet Druck über matchMedia)
+window.addEventListener("beforeprint", () => applySheetFit({ avail: PRINT_CONTENT_PX }));
+window.addEventListener("afterprint", () => fitSheetNotation());
+try {
+  window.matchMedia("print").addEventListener("change", e => {
+    if (e.matches) applySheetFit({ avail: PRINT_CONTENT_PX }); else fitSheetNotation();
+  });
+} catch {}
 window.addEventListener("resize", () => { clearTimeout(window._fitT); window._fitT = setTimeout(fitSheetNotation, 150); });
-window.addEventListener("beforeprint", fitSheetNotation);
 // Gerätename im Willkommensdialog (iPhone / iPad / Gerät)
 (() => {
   const ua = navigator.userAgent;
@@ -8416,36 +8450,57 @@ async function exportPDF() {
   await new Promise(r => setTimeout(r, 400));
   const page = document.getElementById("a4Page");
   status("PDF wird erstellt…");
+  // html2canvas kennt kein CSS-zoom → für die Aufnahme mit transform skalieren
+  applySheetFit({ mode: "transform" });
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   try {
+    // Mögliche Schnittstellen: Oberkante jeder Systemzeile, jedes Teils und der Kopfbereiche
+    const pTop = page.getBoundingClientRect().top;
+    const cssCuts = [...page.querySelectorAll(".sys, .ns-section, .ls-row, .ls-section-sep, .ns-head, #pRoadmap")]
+      .filter(el => el.offsetParent !== null)
+      .map(el => el.getBoundingClientRect().top - pTop - 4)
+      .filter(y => y > 0)
+      .sort((a, b) => a - b);
+
     const canvas = await html2canvas(page, {
-      scale: 2,
-      useCORS: true,
-      backgroundColor: "#ffffff",
-      width: page.offsetWidth,
-      height: page.offsetHeight
+      scale: 2, useCORS: true, backgroundColor: "#ffffff",
+      width: page.offsetWidth, height: page.offsetHeight
     });
     const { jsPDF } = window.jspdf;
-    const pdf      = new jsPDF("p", "mm", "a4");
-    const pw       = pdf.internal.pageSize.getWidth();
-    const ph       = pdf.internal.pageSize.getHeight();
-    const imgData  = canvas.toDataURL("image/jpeg", 0.95);
-    const imgH     = (canvas.height * pw) / canvas.width;
-    if (imgH <= ph) {
-      pdf.addImage(imgData, "JPEG", 0, 0, pw, imgH);
-    } else {
-      let yOff = 0, rem = imgH;
-      while (rem > 0) {
-        pdf.addImage(imgData, "JPEG", 0, -yOff, pw, imgH);
-        rem  -= ph;
-        yOff += ph;
-        if (rem > 0) pdf.addPage();
+    const pdf = new jsPDF("p", "mm", "a4");
+    const pw = pdf.internal.pageSize.getWidth();    // 210
+    const ph = pdf.internal.pageSize.getHeight();   // 297
+    const margin = 10;                               // oben/unten ab Seite 2
+    const pxPerMm = canvas.width / pw;
+    const k = canvas.height / page.offsetHeight;      // CSS-px → Canvas-px
+    const cuts = cssCuts.map(y => Math.round(y * k));
+
+    let start = 0, pageNo = 0;
+    while (start < canvas.height - 2) {
+      const topMm   = pageNo === 0 ? 0 : margin;
+      const availPx = Math.floor((ph - topMm - margin) * pxPerMm);
+      let end = Math.min(canvas.height, start + availPx);
+      if (end < canvas.height) {
+        // letzte Zeilengrenze vor dem Seitenende, sonst hart schneiden
+        const best = cuts.filter(c => c > start + availPx * 0.25 && c <= end).pop();
+        if (best) end = best;
       }
+      const slice = document.createElement("canvas");
+      slice.width = canvas.width; slice.height = end - start;
+      const ctx = slice.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, slice.width, slice.height);
+      ctx.drawImage(canvas, 0, start, canvas.width, end - start, 0, 0, canvas.width, end - start);
+      if (pageNo > 0) pdf.addPage();
+      pdf.addImage(slice.toDataURL("image/jpeg", 0.95), "JPEG", 0, topMm, pw, (end - start) / pxPerMm);
+      start = end; pageNo++;
     }
     const fname = ((song.title || "chart").replace(/[^\w\-]/g, "_")) + ".pdf";
     pdf.save(fname);
-    status("PDF gespeichert: " + fname);
+    status(`PDF gespeichert: ${fname} (${pageNo} Seite${pageNo > 1 ? "n" : ""})`);
   } catch(e) {
     status("PDF-Fehler: " + e.message);
+  } finally {
+    fitSheetNotation();
   }
 }
 

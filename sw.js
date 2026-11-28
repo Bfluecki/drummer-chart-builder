@@ -2,7 +2,7 @@
 // Offline-First: App Shell wird beim ersten Laden gecacht.
 // Danach funktioniert alles ohne Internet (ausser GitHub-Sync).
 
-const CACHE_VERSION = "dcb-v7";
+const CACHE_VERSION = "dcb-v8";
 const CACHE_APP     = CACHE_VERSION + "-app";
 const CACHE_FONTS   = CACHE_VERSION + "-fonts";
 const CACHE_LIBS    = CACHE_VERSION + "-libs";
