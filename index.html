@@ -7217,11 +7217,209 @@ function parseMusicXML(xmlText) {
   };
 }
 
+// ══════════════════════════════════════════════════════════════════
+// DRUM-IMPORT aus MusicXML (z.B. Moises-Transkription)
+// Erkennt Schlagzeug-Noten (<unpitched>), quantisiert auf das Achtel-Raster
+// des Drum Charts und spielt sie in den Song ein.
+// ══════════════════════════════════════════════════════════════════
+function isDrumMusicXML(text) {
+  return /<unpitched>/.test(text) && !/<harmony[\s>]/.test(text);
+}
+
+// Instrument-Name bzw. GM-Nummer → Zeile + Wert im Drum Chart (null = keine passende Zeile)
+function drumTarget(name, midi, ghost, open) {
+  const n = String(name || "").toLowerCase();
+  const by = (row, val) => ({ row, val });
+  if (/pedal/.test(n) && /hat|hh/.test(n)) return null;                       // Pedal-HiHat: keine Zeile
+  if (/open/.test(n) && /hat|hh/.test(n)) return by("hh", "o");
+  if (/hat|hh/.test(n))                    return by("hh", open ? "o" : true);
+  if (/kick|bass ?drum|^bd/.test(n))       return by("bd", true);
+  if (/side|cross|rim ?click/.test(n))     return by("sn", "x");
+  if (/snare|^sn/.test(n))                 return by("sn", ghost ? "g" : true);
+  if (/crash|china|splash/.test(n))        return by("cr", ">");
+  if (/ride|cymbal/.test(n))               return by("cr", true);
+  if (/floor/.test(n))                     return by("ft", true);
+  if (/tom/.test(n))                       return by("tom", true);
+  // Fallback über General-MIDI-Nummer (MusicXML zählt ab 1)
+  const gm = midi ? midi - 1 : 0;
+  if (gm === 35 || gm === 36) return by("bd", true);
+  if (gm === 37) return by("sn", "x");
+  if (gm === 38 || gm === 40) return by("sn", ghost ? "g" : true);
+  if (gm === 42) return by("hh", true);
+  if (gm === 46) return by("hh", "o");
+  if (gm === 49 || gm === 52 || gm === 55 || gm === 57) return by("cr", ">");
+  if (gm === 51 || gm === 53 || gm === 59) return by("cr", true);
+  if (gm === 41 || gm === 43) return by("ft", true);
+  if (gm >= 45 && gm <= 50) return by("tom", true);
+  return null;
+}
+// Bei zwei Schlägen auf derselben Zelle den «stärkeren» behalten
+const DRUM_VAL_RANK = { ">": 5, "o": 4, true: 3, "x": 2, "g": 1 };
+function strongerVal(a, b) { return (DRUM_VAL_RANK[b] || 0) > (DRUM_VAL_RANK[a] || 0) ? b : a; }
+
+function parseDrumMusicXML(xmlText) {
+  const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+  if (doc.querySelector("parsererror")) throw new Error("MusicXML konnte nicht gelesen werden");
+  const rawTitle = doc.querySelector("work-title")?.textContent?.trim()
+                || doc.querySelector("movement-title")?.textContent?.trim() || "";
+  // "Lady Gaga, Bruno Mars - Die With A Smile (Official Music Video) - Drums" → Artist / Titel
+  let clean = rawTitle.replace(/\s*-\s*Drums?\s*$/i, "").replace(/\s*[\(\[][^)\]]*(official|video|audio|lyric)[^)\]]*[\)\]]/ig, "").trim();
+  let artist = "", title = clean;
+  const dash = clean.indexOf(" - ");
+  if (dash > 0) { artist = clean.slice(0, dash).trim(); title = clean.slice(dash + 3).trim(); }
+
+  // Drum-Part finden (der mit den meisten <unpitched>-Noten)
+  const parts = [...doc.querySelectorAll("part")];
+  const part = parts.sort((a, b) => b.querySelectorAll("unpitched").length - a.querySelectorAll("unpitched").length)[0];
+  if (!part) throw new Error("Keine Noten gefunden");
+  const instNames = {}, instMidi = {};
+  doc.querySelectorAll("score-instrument").forEach(si => { instNames[si.id] = si.querySelector("instrument-name")?.textContent || ""; });
+  doc.querySelectorAll("midi-instrument").forEach(mi => { instMidi[mi.id] = Number(mi.querySelector("midi-unpitched")?.textContent || 0); });
+
+  let divisions = 1, beats = 4, beatType = 4, tempo = "";
+  const bars = [];            // [{ ts, steps: {row: [vals]} }]
+  const skipped = {};
+  let firstNoteBar = -1;
+
+  part.querySelectorAll(":scope > measure").forEach((m, mi) => {
+    const attr = m.querySelector("attributes");
+    if (attr) {
+      const d = attr.querySelector("divisions"); if (d) divisions = Number(d.textContent) || divisions;
+      const t = attr.querySelector("time");
+      if (t) { beats = Number(t.querySelector("beats")?.textContent) || beats; beatType = Number(t.querySelector("beat-type")?.textContent) || beatType; }
+    }
+    m.querySelectorAll("sound[tempo]").forEach(snd => { if (!tempo) tempo = String(Math.round(Number(snd.getAttribute("tempo")))); });
+    const ts = `${beats}/${beatType}`;
+    const stepsPer = getStepsPerBar(ts);
+    const stepDiv  = divisions * (4 / beatType) / 2;     // Divisions pro Raster-Zelle
+    const steps = {}; GROOVE_ROWS.forEach(k => steps[k] = Array(stepsPer).fill(false));
+    let cursor = 0, lastStart = 0, hasNotes = false;
+
+    [...m.children].forEach(el => {
+      if (el.tagName === "backup")  { cursor -= Number(el.querySelector("duration")?.textContent || 0); return; }
+      if (el.tagName === "forward") { cursor += Number(el.querySelector("duration")?.textContent || 0); return; }
+      if (el.tagName !== "note") return;
+      const isChord = !!el.querySelector("chord");
+      const isGrace = !!el.querySelector("grace");
+      const dur = Number(el.querySelector("duration")?.textContent || 0);
+      const start = isChord ? lastStart : cursor;
+      if (!isChord && !isGrace) { lastStart = cursor; cursor += dur; }
+      if (el.querySelector("rest") || isGrace || !el.querySelector("unpitched")) return;
+      const iid  = el.querySelector("instrument")?.getAttribute("id") || "";
+      const nh   = el.querySelector("notehead");
+      const ghost = nh?.getAttribute("parentheses") === "yes";
+      const open  = !!el.querySelector("technical > open, articulations > open");
+      const tgt = drumTarget(instNames[iid], instMidi[iid], ghost, open);
+      if (!tgt) { const k = instNames[iid] || "unbekannt"; skipped[k] = (skipped[k] || 0) + 1; return; }
+      const step = Math.round(start / stepDiv);
+      if (step < 0 || step >= stepsPer) return;
+      const accent = !!el.querySelector("articulations > accent, articulations > strong-accent");
+      const val = accent && tgt.val === true ? ">" : tgt.val;
+      steps[tgt.row][step] = strongerVal(steps[tgt.row][step], val);
+      hasNotes = true;
+    });
+    if (hasNotes && firstNoteBar < 0) firstNoteBar = mi;
+    bars.push({ ts, steps });
+  });
+  if (!bars.length) throw new Error("Keine Takte gefunden");
+  return { title, artist, tempo, ts: bars[0].ts, bars, skipped, firstNoteBar, rawTitle };
+}
+
+// Zeitstrahl aller Raster-Zellen ab einem Starttakt
+function drumTimeline(drum, fromBar) {
+  const tl = [];
+  drum.bars.slice(fromBar).forEach(b => {
+    const n = b.steps.bd.length;
+    for (let i = 0; i < n; i++) {
+      const cell = {}; GROOVE_ROWS.forEach(k => cell[k] = b.steps[k][i]); tl.push(cell);
+    }
+  });
+  return tl;
+}
+// Zellen in eine Section schreiben (überschreibt deren Drum Line)
+function fillSectionFromTimeline(sec, tl, pos) {
+  const ts = sec.timeSignature || song.timeSignature || "4/4";
+  const total = parseBars(sec.bars || "1") * getStepsPerBar(ts);
+  const pat = emptyPattern(total);
+  for (let i = 0; i < total; i++) {
+    const c = tl[pos + i]; if (!c) break;
+    GROOVE_ROWS.forEach(k => { if (c[k]) pat[k][i] = c[k]; });
+  }
+  sec.pattern = pat;
+  sec.barPatterns = []; sec.barRepeats = [];
+  sec.groovePattern = "";
+  return pos + total;
+}
+
+function drumSkippedNote(drum) {
+  const parts = Object.entries(drum.skipped).map(([k, v]) => `${k} ${v}×`);
+  return parts.length ? ` Nicht übernommen (keine Zeile im Chart): ${parts.join(", ")}.` : "";
+}
+
+function importDrumMusicXML(text, fileName) {
+  const drum = parseDrumMusicXML(text);
+  const startDefault = Math.max(0, drum.firstNoteBar) + 1;
+
+  // Variante 1: in den geladenen Song einspielen (Form, Akkorde, Ablauf bleiben)
+  if (song.sections?.length) {
+    const intoCurrent = confirm(
+      `Drum-Noten «${drum.title || fileName}» gefunden (${drum.bars.length} Takte, ${drum.ts}${drum.tempo ? ", " + drum.tempo + " BPM" : ""}).\n\n` +
+      `OK = in den geladenen Song «${song.title || "ohne Titel"}» einspielen – Form, Akkorde und Ablauf bleiben, die Drum Lines werden ersetzt.\n` +
+      `Abbrechen = als neuen Song anlegen.`);
+    if (intoCurrent) {
+      const ans = prompt(
+        `Ab welchem Takt der Aufnahme beginnt Takt 1 deines Songs?\n` +
+        `(Die ersten Schläge stehen in Takt ${startDefault}. Leere Takte am Anfang einer Aufnahme sind oft Intro ohne Schlagzeug.)`,
+        "1");
+      if (ans === null) { status("Drum-Import abgebrochen."); return; }
+      const from = Math.max(1, parseInt(ans) || 1) - 1;
+      const tl = drumTimeline(drum, from);
+      let pos = 0;
+      song.sections.forEach(sec => { pos = fillSectionFromTimeline(sec, tl, pos); });
+      const songBeats = song.sections.reduce((n, x) => n + parseBars(x.bars || "1") * getStepsPerBar(x.timeSignature || "4/4"), 0);
+      if (!song.tempo && drum.tempo) song.tempo = drum.tempo;
+      syncTopFields(); renderSections(); renderPreview(); saveLocal();
+      const diff = tl.length - songBeats;
+      const tsNote = drum.ts !== (song.timeSignature || "4/4") ? ` Achtung: Aufnahme in ${drum.ts}, Song in ${song.timeSignature || "4/4"}.` : "";
+      status(`✓ Drums eingespielt ab Aufnahme-Takt ${from + 1}.` +
+        (diff > 0 ? ` ${Math.round(diff / getStepsPerBar(drum.ts))} Takte der Aufnahme blieben übrig.` : diff < 0 ? ` Der Song ist länger als die Aufnahme.` : "") +
+        tsNote + drumSkippedNote(drum));
+      return;
+    }
+  }
+
+  // Variante 2: neuer Song, in Teile zu 8 Takten gegliedert
+  const tl = drumTimeline(drum, 0);
+  const stepsPer = getStepsPerBar(drum.ts);
+  const nBars = drum.bars.length;
+  const sections = [];
+  for (let b = 0; b < nBars; b += 8) {
+    const n = Math.min(8, nBars - b);
+    const sec = makeSection(`T${b + 1}–${b + n}`, drum.ts, "Pop", String(n));
+    sec.timeSignature = drum.ts; sec.groove = ""; sec.chordBars = []; sec.chords = []; sec.barMarks = [];
+    fillSectionFromTimeline(sec, tl, b * stepsPer);
+    sections.push(sec);
+  }
+  song = {
+    ...song,
+    title: drum.title || fileName.replace(/\.[^.]+$/, ""),
+    artist: drum.artist, tempo: drum.tempo || song.tempo || "",
+    timeSignature: drum.ts, countIn: String(getBeatsPerBar(drum.ts)),
+    style: song.style || "Pop", feel: song.feel || "Straight",
+    notes: `Drums importiert aus ${/moises/i.test(text) ? "Moises" : "MusicXML"}`,
+    importedChordText: "", roadmap: [],
+    sections
+  };
+  syncTopFields(); renderSections(); renderPreview(); saveLocal();
+  status(`✓ Neuer Song mit Drums: ${nBars} Takte in ${sections.length} Teilen (je 8 Takte). Erste Schläge in Takt ${startDefault}. Form jetzt im Form Builder anpassen.` + drumSkippedNote(drum));
+}
+
 async function importMusicXMLFile(e) {
   const file = e.target.files?.[0];
   if (!file) return;
   try {
     const text     = await file.text();
+    if (isDrumMusicXML(text)) { importDrumMusicXML(text, file.name); return; }
     const imported = parseMusicXML(text);
     if (maybeMergeChordsOnly(imported)) return;
     song = {
