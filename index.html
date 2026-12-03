@@ -8775,10 +8775,8 @@ async function exportPDF() {
   applySheetFit({ mode: "transform" });
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   try {
-    // Capture at higher resolution so scaled-down content stays sharp
-    const captureScale = Math.max(2, page.offsetHeight / page.offsetWidth * 3);
     const canvas = await html2canvas(page, {
-      scale: captureScale,
+      scale: 3,
       useCORS: true,
       backgroundColor: "#ffffff",
       width: page.offsetWidth,
