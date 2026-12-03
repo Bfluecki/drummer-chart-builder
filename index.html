@@ -8775,46 +8775,42 @@ async function exportPDF() {
   applySheetFit({ mode: "transform" });
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   try {
-    // Mögliche Schnittstellen: Oberkante jeder Systemzeile, jedes Teils und der Kopfbereiche
-    const pTop = page.getBoundingClientRect().top;
-    const cssCuts = [...page.querySelectorAll(".sys, .ns-section, .ls-row, .ls-section-sep, .ns-head, #pRoadmap")]
-      .filter(el => el.offsetParent !== null)
-      .map(el => el.getBoundingClientRect().top - pTop - 4)
-      .filter(y => y > 0)
-      .sort((a, b) => a - b);
-
+    // Capture at higher resolution so scaled-down content stays sharp
+    const captureScale = Math.max(2, page.offsetHeight / page.offsetWidth * 3);
     const canvas = await html2canvas(page, {
-      scale: 2, useCORS: true, backgroundColor: "#ffffff",
-      width: page.offsetWidth, height: page.offsetHeight
+      scale: captureScale,
+      useCORS: true,
+      backgroundColor: "#ffffff",
+      width: page.offsetWidth,
+      height: page.offsetHeight
     });
     const { jsPDF } = window.jspdf;
-    const pdf = new jsPDF("p", "mm", "a4");
-    const pw = pdf.internal.pageSize.getWidth();    // 210
-    const ph = pdf.internal.pageSize.getHeight();   // 297
-    const margin = 10;                               // oben/unten ab Seite 2
-    const pxPerMm = canvas.width / pw;
-    const k = canvas.height / page.offsetHeight;      // CSS-px → Canvas-px
-    const cuts = cssCuts.map(y => Math.round(y * k));
+    const pdf      = new jsPDF("p", "mm", "a4");
+    const pw       = pdf.internal.pageSize.getWidth();   // 210 mm
+    const ph       = pdf.internal.pageSize.getHeight();  // 297 mm
+    const imgData  = canvas.toDataURL("image/jpeg", 0.95);
 
-    let start = 0, pageNo = 0;
-    while (start < canvas.height - 2) {
-      const topMm   = pageNo === 0 ? 0 : margin;
-      const availPx = Math.floor((ph - topMm - margin) * pxPerMm);
-      let end = Math.min(canvas.height, start + availPx);
-      if (end < canvas.height) {
-        // letzte Zeilengrenze vor dem Seitenende, sonst hart schneiden
-        const best = cuts.filter(c => c > start + availPx * 0.25 && c <= end).pop();
-        if (best) end = best;
-      }
-      const slice = document.createElement("canvas");
-      slice.width = canvas.width; slice.height = end - start;
-      const ctx = slice.getContext("2d");
-      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, slice.width, slice.height);
-      ctx.drawImage(canvas, 0, start, canvas.width, end - start, 0, 0, canvas.width, end - start);
-      if (pageNo > 0) pdf.addPage();
-      pdf.addImage(slice.toDataURL("image/jpeg", 0.95), "JPEG", 0, topMm, pw, (end - start) / pxPerMm);
-      start = end; pageNo++;
+    // Natural height when image fills full page width
+    const imgH = (canvas.height * pw) / canvas.width;
+
+    // Always target ≤ 2 pages; scale proportionally if content is taller
+    const MAX_PAGES = 2;
+    const maxH      = MAX_PAGES * ph;
+    const scale     = imgH > maxH ? maxH / imgH : 1.0;
+    const drawW     = pw * scale;
+    const drawH     = imgH * scale;
+    const xOff      = (pw - drawW) / 2; // center horizontally when scaled
+
+    // Page 1
+    pdf.addImage(imgData, "JPEG", xOff, 0, drawW, drawH);
+
+    // Page 2 (only when content overflows first page)
+    const pageNo = drawH > ph ? 2 : 1;
+    if (drawH > ph) {
+      pdf.addPage();
+      pdf.addImage(imgData, "JPEG", xOff, -ph, drawW, drawH);
     }
+
     const fname = ((song.title || "chart").replace(/[^\w\-]/g, "_")) + ".pdf";
     pdf.save(fname);
     status(`PDF gespeichert: ${fname} (${pageNo} Seite${pageNo > 1 ? "n" : ""})`);
